@@ -23,6 +23,12 @@ overrides:
   'brace-expansion@>=4 <5.0.12': '^5.0.12'
   # electron-builder > got 経由（GHSA-ch52-4w7c-c8xp）
   'http-cache-semantics@<4.2.1': '^4.3.0'
+  # electron-builder > app-builder-lib と node-gyp 経由（GHSA-ph3c-p786-j4rp）。
+  # 7.x 内の patch なので API は変わらない。8.0.0 でしか直らない分は osv-scanner.toml で除外
+  'tar@>=7 <7.5.24': '^7.5.24'
+  # electron-builder > builder-util と @malept/cross-spawn-promise 経由（GHSA-ghv9-86vm-4v8m）。
+  # 7.x 内の minor なので API は変わらない
+  'cross-spawn@>=7 <7.1.0': '^7.1.0'
   # plotly.js 本体経由で import はされない（GHSA-gjj5-9665-rwrc）
   'probe-image-size@<7.4.0': '^7.4.0'
   # concurrently 10.0.5 が 1.9.0 に固定していて修正版に届かない（GHSA-pqg4-j6r4-53mv）。
