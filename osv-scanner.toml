@@ -16,11 +16,92 @@ id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-02-17
 reason = "Dev-only transitive dep via electron-builder (app-builder-lib, @electron/universal); fix only in minimatch 11 (major)"
 
-# tar 7.5.22: 壊れたアーカイブを同期で展開すると処理が終わらなくなる（Dependabot alert #91）．修正版は 8.0.0 だけ（major）
+# tar 7 の 17 件（2026-12-01〜02 公開）．修正版は 8.0.0 以上だけ（major．GHSA-7c32-79xj-j3jp は 8.0.2）
+# 最初の GHSA-25mm-r35j-6hgm は壊れたアーカイブを同期で展開すると処理が終わらなくなる問題（Dependabot alert #91）．
 # 経路は electron-builder > app-builder-lib と node-gyp（どちらも最新版で tar ^7）で，
 # exe を組むときに Node のヘッダーと自前のファイルを展開するのにしか使われず，配布物にも入らない．
-# 期限が来たら app-builder-lib と node-gyp が tar 8 に上がっていないか確かめ，上がっていればこの項目を消す
+# 期限が来たら app-builder-lib と node-gyp が tar 8 に上がっていないか確かめ，上がっていればこの 17 項目を消す
 [[IgnoredVulns]]
 id = "GHSA-25mm-r35j-6hgm"
 ignoreUntil = 2027-03-02
 reason = "Dev-only transitive dep via electron-builder (app-builder-lib) and node-gyp, both pinned to tar ^7; fix only in tar 8 (major)"
+
+[[IgnoredVulns]]
+id = "GHSA-3wwj-8j6r-q339"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-4pf9-5fpx-xmr6"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-6wwr-g865-f46r"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-72fp-85cc-g945"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-7c32-79xj-j3jp"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.2"
+
+[[IgnoredVulns]]
+id = "GHSA-98v3-7xjr-fg83"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-ffhw-4r4q-5cwv"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-gvrf-jx37-rjv5"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-hqgx-p3r3-2cfg"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-jmj2-9c5q-vw73"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-mhqm-9wj8-w7r4"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-mpg7-vg3p-wc3m"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-p96f-8xj2-g85p"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-qv2w-fc3h-pm27"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-rgjp-p5j7-w36x"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-wpwg-r92p-fjjh"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
