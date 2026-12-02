@@ -15,3 +15,12 @@ reason = "Dev-only transitive dep via electron-builder > app-builder-lib > @elec
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-02-17
 reason = "Dev-only transitive dep via electron-builder (app-builder-lib, @electron/universal); fix only in minimatch 11 (major)"
+
+# tar 7.5.22: 壊れたアーカイブを同期で展開すると処理が終わらなくなる（Dependabot alert #91）．修正版は 8.0.0 だけ（major）
+# 経路は electron-builder > app-builder-lib と node-gyp（どちらも最新版で tar ^7）で，
+# exe を組むときに Node のヘッダーと自前のファイルを展開するのにしか使われず，配布物にも入らない．
+# 期限が来たら app-builder-lib と node-gyp が tar 8 に上がっていないか確かめ，上がっていればこの項目を消す
+[[IgnoredVulns]]
+id = "GHSA-25mm-r35j-6hgm"
+ignoreUntil = 2027-03-02
+reason = "Dev-only transitive dep via electron-builder (app-builder-lib) and node-gyp, both pinned to tar ^7; fix only in tar 8 (major)"
