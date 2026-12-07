@@ -30,8 +30,8 @@ importers:
         specifier: ^5.7.1
         version: 5.7.1
       plotly.js-dist-min:
-        specifier: ^4.3.0
-        version: 4.3.0
+        specifier: ^4.3.1
+        version: 4.3.1
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -2074,8 +2074,8 @@ packages:
     resolution: {integrity: sha512-ZIfcLJC+7E7FBFnDxm9MPmt7D+DidyQ26lewieO75AdhA2ayMtsJSES0iWzqJQbcVRSrTufQoy0DR94xHue0oA==}
     engines: {node: '>=10.4.0'}
 
-  plotly.js-dist-min@4.3.0:
-    resolution: {integrity: sha512-Vv1gkRoFXiCDmGDe1q22jEvTSJgB+nASs5tzkqotUTIXfP++N0hAOaqVN3QMgGPxsuBRviupX8+1dJX/V6jqgA==}
+  plotly.js-dist-min@4.3.1:
+    resolution: {integrity: sha512-l+I30mRR6RGc531WCrXHl2E8K17lVvsWBQFkYzz870FudpGLY3g3W/fgU97fP1Pt2fZXAV90miV56AvMufA9Eg==}
 
   plotly.js@3.5.0:
     resolution: {integrity: sha512-a3AYQIMG7OdZmrJ/fJ65HSt3g1l5qDeludKqjjafU1dh5E+fwqDhsEBndW7VCYwjlducCfN6KtPdWdiWFcoBWw==}
@@ -4988,7 +4988,7 @@ snapshots:
       base64-js: 1.5.1
       xmlbuilder: 15.1.1
 
-  plotly.js-dist-min@4.3.0: {}
+  plotly.js-dist-min@4.3.1: {}
 
   plotly.js@3.5.0(mapbox-gl@1.13.3)(supports-color@10.2.2):
     dependencies:
