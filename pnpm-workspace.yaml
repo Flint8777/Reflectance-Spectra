@@ -29,6 +29,9 @@ overrides:
   # electron-builder > builder-util と @malept/cross-spawn-promise 経由（GHSA-ghv9-86vm-4v8m）。
   # 7.x 内の minor なので API は変わらない
   'cross-spawn@>=7 <7.1.0': '^7.1.0'
+  # electron-builder > app-builder-lib 経由（GHSA-2756-j7rr-9464）。親は ^0.12.3 で範囲内だが
+  # pnpm update では動かない。0.12.x 内の patch なので API は変わらない
+  'unzipper@<0.12.4': '^0.12.4'
   # plotly.js 本体経由で import はされない（GHSA-gjj5-9665-rwrc）
   'probe-image-size@<7.4.0': '^7.4.0'
   # concurrently 10.0.5 が 1.9.0 に固定していて修正版に届かない（GHSA-pqg4-j6r4-53mv）。

@@ -125,6 +125,21 @@ id = "GHSA-xm6h-2993-3ch9"
 ignoreUntil = 2027-03-02
 reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
 
+# tar 7 の追加 2 件（2026-12-07 公開）．修正版は 8.0.0 以上だけ（major）
+# GHSA-343g-5v7x-x325（CVE-2026-140118）と GHSA-5qxq-cgm8-6j7r（CVE-2026-140119）は，非同期の展開で
+# symlink の linkpath が長い・深いと PathReservations.getDirs() が 2 乗で増え，メモリを使い切る問題．
+# 経路は上の 17 件と同じ（electron-builder > app-builder-lib と node-gyp．どちらも最新版で tar ^7）で，配布物にも入らない．
+# 期限が来たら上の 17 件と合わせて確かめ，tar 8 に上がっていればこの 2 項目も消す
+[[IgnoredVulns]]
+id = "GHSA-343g-5v7x-x325"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
+[[IgnoredVulns]]
+id = "GHSA-5qxq-cgm8-6j7r"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
+
 # glob 7.2.3 の 1 件（2026-12-04 公開）．修正版は 14.0.6 以上だけ（major）
 # GHSA-c6wh-w8c3-cv3g は root / cwd のパスに波括弧があると，絶対パスの ignore が効かなくなる問題．
 # 経路は electron-builder > app-builder-lib > @electron/asar 3.4.1（glob ^7．app-builder-lib の最新版が 3.4.1 に固定）と
