@@ -129,6 +129,7 @@ Windows の正規配布は **NSIS インストーラ版**（`Reflectance-Spectra
 - `/release <version>` — README更新 → タグ作成 → push。mainブランチ上でのみ使用。**注意**: スキルは README を main へ直接コミットする手順だが本リポジトリは main 直接禁止 → `docs/readme-vX.Y.Z` ブランチで PR 作成 → マージしてからタグ push する
 - `release-testing` — リリース前の検証項目（Playwright 検証パターン・目視必須項目・CI 担保範囲）
 - `dependency-maintenance` — Dependabot / OSV-Scanner 運用、install スクリプト（pnpm `allowBuilds`）の扱い
+- `verify-viewer` — dev 構成の Electron を検証用に 1 つ起動し（Vite 5199 番・CDP 9222 番・専用の userData）、`scripts/viewer.mjs` で実際の画面を操作して証拠を `tmp/verify-viewer/evidence/` に残す。機能ごとの手順は `features/`
 
 ### テスト
 
