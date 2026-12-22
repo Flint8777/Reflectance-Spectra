@@ -149,3 +149,14 @@ reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only 
 id = "GHSA-c6wh-w8c3-cv3g"
 ignoreUntil = 2027-03-02
 reason = "Dev-only glob 7 via app-builder-lib (@electron/asar 3.4.1) and electron-winstaller (rimraf 2.6.3), both ^7; fixed only in glob 14.0.6 (major)"
+
+# semver 7.7.4 の 1 件（2026-12-15 公開）．修正版は 7.8.6 以上（range の外）
+# GHSA-rfgr-cjwv-66j6（CVE-2026-137201）は，v や = が長く続く range 文字列の parse が 2 乗で遅くなる ReDoS．
+# 5.x と 6.x は lockfile で 5.7.3・6.3.2 に上げた．7.7.4 は electron-updater（runtime）と electron-builder > app-builder-lib（dev）が
+# どちらも最新版で ~7.7.3 に固定している．electron-updater は version の parse・比較（parse / eq / gt / lt）にしか使わず，
+# 問題の range の parse（Range / satisfies など）は通らない．アプリ本体は semver を使っていない．
+# 期限が来たら両者の semver の範囲が 7.8.6 以上を含むか確かめ，含んでいれば lockfile を上げてこの項目を消す
+[[IgnoredVulns]]
+id = "GHSA-rfgr-cjwv-66j6"
+ignoreUntil = 2027-03-02
+reason = "semver 5.x/6.x updated to 5.7.3/6.3.2; remaining semver 7.7.4 via electron-updater (runtime) and app-builder-lib (dev) both pin ~7.7.3, and the app does not parse untrusted version ranges"
