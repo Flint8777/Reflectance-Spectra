@@ -1,7 +1,7 @@
 // 複数のスペクトルから新しいスペクトルを作る純粋関数（比・差・平均）
 // スペクトルは { x, y }。結果は x の昇順で、全部のデータがそろう範囲だけを持つ
 
-function ascending({ x, y }) {
+export function ascending({ x, y }) {
     const order = [];
     let sorted = true;
     for (let i = 0; i < x.length; i++) {
@@ -65,9 +65,9 @@ export function meanAndSpread(spectra) {
     return { x: grid.x, y, sd };
 }
 
-// 平均 ± sd の 2 本の線を、画面に出ている平均の高さに合わせて返す。
-// 規格化もスタックも y の 1 次式なので、離れた 2 点から倍率とずれが決まる
-export function spreadLines(loadedY, shownY, sd) {
+// 読み込んだ値から、画面に出ている高さへの換算（shown = scale × loaded + offset）。
+// 規格化もスタックも y の 1 次式なので、離れた 2 点から決まる
+export function displayScale(loadedY, shownY) {
     let lo = -1;
     let hi = -1;
     for (let i = 0; i < loadedY.length; i++) {
@@ -78,6 +78,12 @@ export function spreadLines(loadedY, shownY, sd) {
     }
     const span = lo < 0 ? 0 : loadedY[hi] - loadedY[lo];
     const scale = span > 0 ? (shownY[hi] - shownY[lo]) / span : 1;
+    return { scale, offset: lo < 0 ? 0 : shownY[lo] - scale * loadedY[lo] };
+}
+
+// 平均 ± sd の 2 本の線を、画面に出ている平均の高さに合わせて返す
+export function spreadLines(loadedY, shownY, sd) {
+    const { scale } = displayScale(loadedY, shownY);
     return [1, -1].map((sign) =>
         shownY.map((v, i) => v + sign * scale * sd[i]),
     );

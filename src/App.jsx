@@ -41,7 +41,12 @@ import {
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
 import { useUpdater } from './hooks/useUpdater.js';
-import { combine, meanAndSpread, spreadLines } from './lib/derive.js';
+import {
+    combine,
+    displayScale,
+    meanAndSpread,
+    spreadLines,
+} from './lib/derive.js';
 import { isOpusExtension, loadFile } from './lib/fileLoaders.js';
 import { groupLegendFiles } from './lib/legendOrder.js';
 import {
@@ -192,6 +197,8 @@ export default function App() {
     const [showExportDialog, setShowExportDialog] = useState(false);
     const [showMeasure, setShowMeasure] = useState(false);
     const [showCalculate, setShowCalculate] = useState(false);
+    // 値の表が使った連続体の線（読み込んだ値の高さ）: { key: トレースの番号, line: { x, y } }
+    const [continua, setContinua] = useState([]);
 
     // アップデート関連
     // 関連付け・起動引数で渡されたファイル。データタイプを選ぶまで保留する
@@ -1026,9 +1033,40 @@ export default function App() {
             }),
         [visibleIndices, traces, visibleTraces],
     );
+    const continuumTraces = useMemo(
+        () =>
+            continua
+                .filter(({ key }) => visibleIndices.includes(key))
+                .map(({ key, line }) => {
+                    const { scale, offset } = displayScale(
+                        traces[key].y,
+                        visibleTraces[key].y,
+                    );
+                    return {
+                        x: line.x,
+                        y: line.y.map((v) =>
+                            v === null ? null : scale * v + offset,
+                        ),
+                        type: 'scatter',
+                        mode: 'lines',
+                        showlegend: false,
+                        line: {
+                            color: traces[key].line.color,
+                            width: 1,
+                            dash: 'dash',
+                        },
+                    };
+                }),
+        [continua, visibleIndices, traces, visibleTraces],
+    );
+    // 凡例に出さない線。画面と書き出しの両方に足す
+    const overlayTraces = useMemo(
+        () => [...spreadTraces, ...continuumTraces],
+        [spreadTraces, continuumTraces],
+    );
     const plotData = useMemo(
-        () => [...visibleTraces, ...spreadTraces],
-        [visibleTraces, spreadTraces],
+        () => [...visibleTraces, ...overlayTraces],
+        [visibleTraces, overlayTraces],
     );
 
     // 表示中が比だけ・差だけのときの、縦軸の名前と基準線
@@ -1209,7 +1247,7 @@ export default function App() {
                 // 図の凡例は、左パネルと同じ順に並べる
                 [
                     ...visibleIndices.map((i) => visibleTraces[i]),
-                    ...spreadTraces,
+                    ...overlayTraces,
                 ],
                 layout,
                 {
@@ -1299,7 +1337,7 @@ export default function App() {
         [
             getPlotEl,
             visibleTraces,
-            spreadTraces,
+            overlayTraces,
             visibleIndices,
             layout,
             xRange,
@@ -2211,6 +2249,7 @@ export default function App() {
                             preset={presetSelected}
                             unit={unitOf(xLabel).trim()}
                             cursorX={dataCoord.x}
+                            onContinua={setContinua}
                             onNotice={(type, message) =>
                                 setNotice({ type, message, id: Date.now() })
                             }

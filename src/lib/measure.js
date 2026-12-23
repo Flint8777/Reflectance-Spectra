@@ -65,9 +65,9 @@ export function evaluateColumn(column, xs, ys, halfWidth) {
     return num === null || !den ? null : num / den;
 }
 
-export function formatValue(v) {
+export function formatValue(v, digits = 4) {
     if (v === null || !Number.isFinite(v)) return '—';
-    return Math.abs(v) >= 1000 ? v.toFixed(0) : v.toPrecision(4);
+    return Math.abs(v) >= 1000 ? v.toFixed(0) : v.toPrecision(digits);
 }
 
 // ファイル名が = などで始まると、表計算が式として動かしてしまう
