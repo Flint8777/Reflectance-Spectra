@@ -29,7 +29,7 @@ import {
     UpdateIcon,
     ZoomResetIcon,
 } from './components/icons.jsx';
-import { StackPanel } from './components/panels.jsx';
+import { EditableName, GroupRename, StackPanel } from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
 import { useUpdater } from './hooks/useUpdater.js';
@@ -78,8 +78,8 @@ export default function App() {
     const traceGroupIds = useEntryField(entries, 'groupId');
     // 簡易グループ機能: グループ配列と各トレースの所属(groupId)、現在表示グループ
     const [groups, setGroups] = useState([
-        { id: '1', name: 'Group 1' },
-        { id: '2', name: 'Group 2' },
+        { id: '1', name: '1' },
+        { id: '2', name: '2' },
     ]);
     const [activeGroupId, setActiveGroupId] = useState('1');
     const [groupContextMenu, setGroupContextMenu] = useState({
@@ -520,6 +520,21 @@ export default function App() {
             prev.map((e, i) => (targets.has(i) ? { ...e, visible } : e)),
         );
     }, []);
+
+    // 名前を空にしたら、読み込んだときの名前に戻す
+    const renameSpectrum = (idx, name) => {
+        setEntries((prev) =>
+            prev.map((e, i) => {
+                if (i !== idx) return e;
+                const loadedName = e.loadedName ?? e.trace.name;
+                return {
+                    ...e,
+                    loadedName,
+                    trace: { ...e.trace, name: name.trim() || loadedName },
+                };
+            }),
+        );
+    };
 
     // グループの全部を隠す / 戻す。隠す直前の選び方を entry に覚え、戻すときに使う。
     // 手で全部外してあったなら戻す先が無いので、全部を表示する
@@ -976,7 +991,8 @@ export default function App() {
             const height = Math.round(gd?.clientHeight || 800);
             const full = gd?._fullLayout;
             const { data, layout: exportLayout } = buildExportFigure(
-                visibleTraces,
+                // 図の凡例は、左パネルと同じ順に並べる
+                visibleIndices.map((i) => visibleTraces[i]),
                 layout,
                 {
                     xRange: full?.xaxis?.range ?? xRange,
@@ -1062,7 +1078,7 @@ export default function App() {
                 holder.remove();
             }
         },
-        [getPlotEl, visibleTraces, layout, xRange, yRange],
+        [getPlotEl, visibleTraces, visibleIndices, layout, xRange, yRange],
     );
 
     const selectHeader = useCallback((h) => {
@@ -1571,6 +1587,8 @@ export default function App() {
                                             {
                                                 trace: cloned,
                                                 file: filesInfo[idx],
+                                                loadedName:
+                                                    entries[idx].loadedName,
                                                 visible: true,
                                                 groupId: g.id,
                                             },
@@ -1605,7 +1623,7 @@ export default function App() {
                                     }
                                 }}
                             >
-                                {g.id}
+                                {g.name}
                             </div>
                         ))}
                         <button
@@ -1828,9 +1846,13 @@ export default function App() {
                                             }
                                             title="Click: next color · Double-click: custom color"
                                         />
-                                        <div className="filename">
-                                            {trace.name || filesInfo[idx]}
-                                        </div>
+                                        <EditableName
+                                            name={trace.name || filesInfo[idx]}
+                                            title={`Double-click to rename\nFile: ${filesInfo[idx]}`}
+                                            onRename={(name) =>
+                                                renameSpectrum(idx, name)
+                                            }
+                                        />
                                     </div>
                                 );
                             };
@@ -2202,46 +2224,28 @@ export default function App() {
                     }}
                 >
                     <div className="context-menu-title">Group Menu</div>
-                    <div style={{ fontSize: 12, marginBottom: 8 }}>
-                        Target:{' '}
-                        {
+                    <GroupRename
+                        name={
                             groups.find(
                                 (g) => g.id === groupContextMenu.groupId,
-                            )?.name
+                            )?.name ?? ''
                         }
-                    </div>
+                        onRename={(name) => {
+                            const id = groupContextMenu.groupId;
+                            setGroups((prev) =>
+                                prev.map((g) =>
+                                    g.id === id ? { ...g, name } : g,
+                                ),
+                            );
+                            setGroupContextMenu({
+                                visible: false,
+                                x: 0,
+                                y: 0,
+                                groupId: null,
+                            });
+                        }}
+                    />
                     <div className="context-menu-actions">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                const id = groupContextMenu.groupId;
-                                const gObj = groups.find((g) => g.id === id);
-                                if (!gObj) return;
-                                const newName = prompt(
-                                    'Rename group',
-                                    gObj.name,
-                                );
-                                if (newName?.trim()) {
-                                    const trimmed = newName.trim();
-                                    // 数字のみを推奨: 非数字でもそのまま設定
-                                    setGroups((prev) =>
-                                        prev.map((g) =>
-                                            g.id === id
-                                                ? { ...g, name: trimmed }
-                                                : g,
-                                        ),
-                                    );
-                                }
-                                setGroupContextMenu({
-                                    visible: false,
-                                    x: 0,
-                                    y: 0,
-                                    groupId: null,
-                                });
-                            }}
-                        >
-                            Rename
-                        </button>
                         <button
                             type="button"
                             onClick={() => {

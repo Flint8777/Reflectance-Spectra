@@ -302,6 +302,36 @@ body,
     word-break: break-all;
 }
 
+.legend-item .filename-input {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 6px;
+    font: inherit;
+    font-size: 12px;
+    border: 1px solid #2196f3;
+    border-radius: 3px;
+}
+
+.group-rename {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.group-rename input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    font-size: 13px;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+}
+
+.group-rename button {
+    padding: 5px 12px;
+    font-size: 12px;
+}
+
 /* ファイル単位グループヘッダ（複数 spectrum を持つ OPUS 等） */
 .legend-item.legend-group-header {
     background: #eef3f9;

@@ -11,7 +11,8 @@
 - `legend-color` — 色の箱をクリックすると次の色になる（ダブルクリックは OS の色選択。Gotchas）
 - `legend-group-switch` — 別のグループをクリックで、そのグループを開き、新しく読むファイルの追加先にする（チェックは変わらない）
 - `legend-group-toggle` — 開いているグループをもう一度クリックで全部隠し、次のクリックで隠す前の選び方に戻す
-- `legend-group-menu` — グループを右クリックで `Group Menu`（`Target: Group N`・`Rename`・`Close Group`）
+- `legend-group-menu` — グループを右クリックで `Group Menu`（名前の欄・`Rename`・`Close Group`）
+- `legend-rename` — 名前をダブルクリックで書き換え、Enter で確定（Escape で取り消し、空で元の名前）
 
 ## How to get to it (user POV)
 
@@ -33,7 +34,8 @@ Preconditions:
 - **全部外す。** `node $V click 'button[title="Unload All"]'`。`dialogs[0].title` が `Unload all spectra?`。`node $V click '.dialog-box .danger-btn' --text Unload` で凡例が空、`plot.traces` が 0 本
 - **グループを往復する。** 1 本のチェックを外してから `node $V click .group-item --nth 1` → `node $V click .group-item --nth 0`。`legend` の `checked` が往復の前と同じ
 - **グループを隠して戻す。** 続けて `node $V click .group-item --nth 0` で全部の `checked` が false、もう一度で往復の前と同じに戻る
-- **グループのメニュー。** `node $V click .group-item --text 2 --button right`。`node $V eval "document.querySelector('.context-menu')?.innerText"` に `Group Menu`・`Target: Group 2`・`Rename`・`Close Group`。`node $V key Escape` で閉じる
+- **グループのメニュー。** `node $V click .group-item --text 2 --button right`。`node $V eval "document.querySelector('.context-menu')?.innerText"` に `Group Menu`・`Rename`・`Close Group`。`node $V type '.group-rename input' Olivine --enter` でタブの文字が `Olivine` になり、メニューが閉じる
+- **名前を変える。** `node $V click '.legend-scroll .filename' --nth 0 --count 2` → `node $V type .filename-input Olivine --enter`。`legend[0].text` と `plot.traces` の名前が `Olivine`
 - **証拠。** 各段で `state --out $E/legend-groups/NN-<段>.json` と `screenshot $E/legend-groups/NN-<段>.png`
 
 ## Gotchas

@@ -23,7 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/lib/textParsers.js` — テキスト形式のパーサ（`parseDPT` / `parseWhitespaceSeparated` / `isRelabTabFile` / `extractRelabMeta` / `parseRelabTab`）
 - `src/components/icons.jsx` — `IconButton` と SVG アイコン
 - `src/lib/legendOrder.js` — 凡例の並び（`groupLegendFiles`）。左パネルとスタックの上下が同じ順を使う
-- `src/components/panels.jsx` — 左パネルに置く設定（`StackPanel`）。プロットを見ながら動かすものはダイアログにしない
+- `src/components/panels.jsx` — 左パネルに置く設定（`StackPanel`）と、名前の書き換え（`EditableName` / `GroupRename`。Electron では `prompt()` が使えない）。プロットを見ながら動かすものはダイアログにしない
 - `src/components/dialogs.jsx` — `ConfirmDialog` / `NoticeBanner` / 各種設定ダイアログ / `UpdateDialog` と `cleanIpcErrorMessage`
 - `src/hooks/useEntryField.js` — `entries` からフィールド別の並列配列を派生（参照安定）
 - `src/hooks/useUpdater.js` — アップデート関連のステート・起動 3 秒後の自動チェック・進捗/エラー購読・ダイアログ開閉
@@ -34,7 +34,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### App.jsx の状態モデル
 
-トレースは `entries` ステート 1 本で持つ（要素は `{ trace, file, visible, groupId }`。グループを隠している間だけ `shownBeforeHide` が付く）。**更新は必ず `setEntries` で 1 要素単位に行う**（以前の 4 本の並列配列を別々に更新する方式は、更新漏れで長さ・順序がずれる恐れがあったため廃止）。
+トレースは `entries` ステート 1 本で持つ（要素は `{ trace, file, visible, groupId }`。グループを隠している間だけ `shownBeforeHide`、名前を変えたものには元の名前の `loadedName` が付く）。**更新は必ず `setEntries` で 1 要素単位に行う**（以前の 4 本の並列配列を別々に更新する方式は、更新漏れで長さ・順序がずれる恐れがあったため廃止）。
 
 読み出し側は `useEntryField(entries, key)`（`src/hooks/useEntryField.js`）で派生させた並列配列を使う。中身が変わらなければ前回と同じ配列参照を返すので、表示切替で `traces` の参照が変わって規格化を再計算する、といったことは起きない：
 
