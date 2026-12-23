@@ -7,7 +7,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
-import { meanAt, parseColumns } from '../lib/measure.js';
+import { meanAt, parseColumns, toTsv } from '../lib/measure.js';
 
 describe('meanAt', () => {
     const xs = [0.5, 0.51, 0.52, 0.53, 0.54];
@@ -54,6 +54,23 @@ describe('parseColumns', () => {
         const { columns, invalid } = parseColumns('0.55，abc、1/ ,');
         expect(columns.map((c) => c.label)).toEqual(['0.55']);
         expect(invalid).toEqual(['abc', '1/']);
+    });
+});
+
+describe('toTsv', () => {
+    it('式と読まれる名前は、文字のまま貼れる形にする', () => {
+        const row = (name) => ({ name, values: [-0.5] });
+        expect(
+            toTsv(
+                [{ label: '1' }],
+                [row('=1+1'), row(' @x'), row('a=b.dpt')],
+            ).split('\n'),
+        ).toEqual([
+            'Spectrum\t1',
+            "'=1+1\t-0.5",
+            "' @x\t-0.5",
+            'a=b.dpt\t-0.5',
+        ]);
     });
 });
 

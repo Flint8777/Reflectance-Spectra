@@ -70,16 +70,19 @@ export function formatValue(v) {
     return Math.abs(v) >= 1000 ? v.toFixed(0) : v.toPrecision(4);
 }
 
+// ファイル名が = などで始まると、表計算が式として動かしてしまう
+const textCell = (s) => {
+    const t = s.replace(/[\t\r\n]+/g, ' ');
+    return /^\s*[=+\-@]/.test(t) ? `'${t}` : t;
+};
+
 // 表計算に貼れるタブ区切り。画面より 2 桁多く出す
 export function toTsv(columns, rows) {
     const cell = (v) =>
         v === null || !Number.isFinite(v) ? '' : String(+v.toPrecision(6));
     return [
         ['Spectrum', ...columns.map((c) => c.label)],
-        ...rows.map((r) => [
-            r.name.replace(/[\t\r\n]+/g, ' '),
-            ...r.values.map(cell),
-        ]),
+        ...rows.map((r) => [textCell(r.name), ...r.values.map(cell)]),
     ]
         .map((r) => r.join('\t'))
         .join('\n');
