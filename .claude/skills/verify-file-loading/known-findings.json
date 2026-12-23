@@ -1,0 +1,5 @@
+{
+    "convert-dialog-replaced": "A second file with a Wavenumber header replaces the unanswered convert dialog, and the first file is dropped (setConfirmState in parseAndAddFiles, src/App.jsx).",
+    "unit-dialog-replaced": "Files opened while the unit dialog is open replace the files it was asking about, and those are never read (setUnitQueryFiles in classifyAndAddFiles, src/App.jsx).",
+    "error-notice-replaced": "A second failed file replaces the error notice of the first, which is never named again (setNotice in parseAndAddFiles, src/App.jsx)."
+}
