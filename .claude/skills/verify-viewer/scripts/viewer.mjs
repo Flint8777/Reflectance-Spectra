@@ -367,7 +367,7 @@ const STATE_EXPR = `(() => {
             traces: (gd.data ?? []).map((t) => ({
                 name: t.name, visible: t.visible ?? true, n: t.x?.length ?? 0,
                 x0: t.x?.[0], xN: t.x?.[t.x.length - 1],
-                yMin: t.y?.length ? Math.min(...t.y) : null, yMax: t.y?.length ? Math.max(...t.y) : null,
+                yMin: t.y?.length ? Math.min(...Array.from(t.y).filter(Number.isFinite)) : null, yMax: t.y?.length ? Math.max(...Array.from(t.y).filter(Number.isFinite)) : null,
                 color: t.line?.color ?? null,
             })),
         } : null,

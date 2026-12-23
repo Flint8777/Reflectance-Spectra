@@ -90,6 +90,21 @@ export function scaleToUnitInRange(xs, ys, xRange) {
     return ys.map((v) => (v - mn) / range);
 }
 
+// 見えている範囲の min/max で [0, 1] にスケールし、範囲の外の点は NaN にして描かない。
+// 外の点を残すと、縦軸の自動範囲が画面に無い山に引きずられる。
+// 端で線が途切れないよう、範囲のすぐ外の 1 点だけは残す。
+export function scaleToUnitInView(xs, ys, xRange) {
+    const scaled = scaleToUnitInRange(xs, ys, xRange);
+    if (!scaled) return ys.map(() => Number.NaN);
+    if (!xRange) return scaled;
+    const [xMin, xMax] =
+        xRange[0] <= xRange[1] ? xRange : [xRange[1], xRange[0]];
+    const inView = (i) => xs[i] >= xMin && xs[i] <= xMax;
+    return scaled.map((v, i) =>
+        inView(i) || inView(i - 1) || inView(i + 1) ? v : Number.NaN,
+    );
+}
+
 // 指定 x の値で y 配列を規格化。範囲外や規格化値が 0 のときは null。
 export function normalizeAtX(xs, ys, targetX) {
     const v = findYatX(xs, ys, targetX);

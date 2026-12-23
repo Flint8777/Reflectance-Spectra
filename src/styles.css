@@ -215,6 +215,85 @@ body,
     color: #ff3b3b;
 }
 
+/* 左パネルの中の設定（プロットを隠さない） */
+.side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #eee;
+    font-size: 12px;
+    color: #444;
+}
+
+.side-panel-title {
+    font-weight: 600;
+}
+
+.stack-gap-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #666;
+}
+
+.stack-gap-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.calculate-panel label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.calculate-panel select {
+    flex: 1;
+    min-width: 0;
+}
+
+.reference-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.reference-row select,
+.reference-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.reference-name {
+    padding: 4px 8px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background: white;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.reference-name:hover {
+    background: #e3f2fd;
+}
+
+.reference-delete {
+    display: flex;
+    padding: 2px;
+    border: none;
+    background: transparent;
+    color: #c00;
+    cursor: pointer;
+}
+
+.calculate-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
 .legend-scroll {
     flex: 1;
     overflow-y: auto;
@@ -275,6 +354,36 @@ body,
     word-break: break-all;
 }
 
+.legend-item .filename-input {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 6px;
+    font: inherit;
+    font-size: 12px;
+    border: 1px solid #2196f3;
+    border-radius: 3px;
+}
+
+.group-rename {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.group-rename input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    font-size: 13px;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+}
+
+.group-rename button {
+    padding: 5px 12px;
+    font-size: 12px;
+}
+
 /* ファイル単位グループヘッダ（複数 spectrum を持つ OPUS 等） */
 .legend-item.legend-group-header {
     background: #eef3f9;
@@ -305,9 +414,101 @@ body,
     margin-left: 20px;
 }
 
+.viewer-column {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
 .viewer {
     flex: 1;
+    min-height: 0;
     position: relative;
+}
+
+/* 指定した波長の値の表。行が多いときは表の中だけを送り、プロットを潰さない */
+.measure-panel {
+    flex: none;
+    max-height: 40%;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid #ccc;
+    background: #fff;
+    color: #222;
+    font-size: 14px;
+}
+
+.measure-settings {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding: 6px 12px;
+}
+
+.measure-settings label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.measure-settings input[type="number"] {
+    width: 80px;
+}
+
+.measure-columns {
+    flex: 1;
+}
+
+.measure-columns input {
+    flex: 1;
+    min-width: 200px;
+}
+
+.measure-error {
+    color: #c62828;
+}
+
+.measure-scroll {
+    overflow: auto;
+    min-height: 0;
+}
+
+.measure-table {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.measure-table th,
+.measure-table td {
+    padding: 3px 12px;
+    text-align: right;
+    white-space: nowrap;
+    border-bottom: 1px solid #eee;
+}
+
+.measure-table th {
+    position: sticky;
+    top: 0;
+    background: #f5f5f5;
+}
+
+.measure-table .name {
+    text-align: left;
+}
+
+.measure-table .cursor {
+    color: #666;
+    min-width: 110px;
+}
+
+.measure-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 4px;
+    margin-right: 8px;
+    vertical-align: middle;
 }
 
 .plot-wrap {

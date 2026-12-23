@@ -7,11 +7,12 @@ import { vi } from 'vitest';
 vi.mock('react-plotly.js/factory', () => ({
     default:
         () =>
-        ({ data, layout, ...props }) => {
+        ({ data, layout, config, ...props }) => {
             // 描画に渡された最新の data / layout / onRelayout をテストから使えるようにしておく
             globalThis.__plotProps = {
                 data,
                 layout,
+                config,
                 onRelayout: props.onRelayout,
             };
             return React.createElement('div', {

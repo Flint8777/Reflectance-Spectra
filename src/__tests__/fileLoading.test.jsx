@@ -544,7 +544,6 @@ describe('規格化と表示範囲', () => {
             await upload([dpt('a.dpt', rows(1)), dpt('b.dpt', rows(1))]);
             await waitFor(() => expect(plotData()).toHaveLength(2));
             fireEvent.click(screen.getByTitle('Stack display'));
-            fireEvent.click(screen.getByText('Close'));
             await normalize(label);
             const top = Math.max(...plotData().flatMap((t) => t.y));
             expect(top).toBe(2);
