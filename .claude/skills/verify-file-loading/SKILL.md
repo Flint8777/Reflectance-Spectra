@@ -38,10 +38,10 @@ node .claude/skills/verify-file-loading/run.mjs
 - `src/lib/fileLoaders.js`: `loadFile`、`loadTextFile`（CSV と DPT の道）
 - `src/hooks/useEntryField.js`
 
-最後に照合したコミット: `5f6fa94`。それ以降に対象が変わったかは次で見る。
+最後に照合したコミット: `8b36ce8`。それ以降に対象が変わったかは次で見る。
 
 ```bash
-git diff --stat 5f6fa94..HEAD -- src/App.jsx src/components/dialogs.jsx src/lib/fileLoaders.js src/hooks/useEntryField.js
+git diff --stat 8b36ce8..HEAD -- src/App.jsx src/components/dialogs.jsx src/lib/fileLoaders.js src/hooks/useEntryField.js
 ```
 
 差分があれば、下の「仕組み」と「範囲」が今のコードに合うかを読んで確かめ、走らせる。合っていると確かめたときだけ、上のコミットを進める。
