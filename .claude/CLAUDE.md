@@ -49,9 +49,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `normalizationMode` — `'none' | 'wavelength' | 'max' | 'minmax'` + `normalizationMaxScope` (`'view' | 'all'`)
 - `stackEnabled` / `stackGap` — 各トレースを `scaleToUnit()` で [0,1] にスケール後、`rank * (1 + gap)` オフセット
 - `plotIsZoomed` — `plotly_relayout` を直接購読（react-plotly.js の onRelayout prop は稀に発火しない）
-- `confirmState` — 再利用可能な確認ダイアログ。`onDismiss` を渡すと Cancel 時に代替アクション実行
-- `notice` — NoticeBanner の状態。`{ type, message, id, actionLabel?, actionFn? }`、8 秒自動消去・Undo 対応
-- `seenHeaders` — 選択/却下したヘッダー組を記憶し再問合せ抑制
+- `confirmQueue` — 再利用可能な確認ダイアログの順番待ち（`requestConfirm()` で足す。先頭の `confirmState` だけを表示し、答えると次が出る）。`onDismiss` を渡すと Cancel 時に代替アクション実行
+- `notice` — NoticeBanner の状態。`{ type, message, id, actionLabel?, actionFn?, failedNames? }`、8 秒自動消去・Undo 対応。読めなかったファイルの通知は、前の分がまだ出ていれば名前を足す
+- `seenHeaders` — 選択/却下したヘッダー組を記憶し再問合せ抑制（全部外すと空に戻る）
 - `groupColorCountersRef` — グループ別カラーサイクル counter（useEffect で空グループ分を自動削除）
 
 アップデート関連のステート（`useUpdater` フック内）：
@@ -66,9 +66,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |--------|----------|
 | `.csv` | PapaParse。先頭行が数値でなければヘッダーありと自動判定 |
 | `.dpt` | カスタム `parseDPT()` — カンマ区切り、`#` コメント行をスキップ |
-| `.tab` | RELAB PDS4 TAB — 先に対応する `.xml` を読み込んでメタデータを取得する必要あり。波長はnm→μmに自動変換 |
+| `.tab` | RELAB PDS4 TAB — 対応する `.xml` のメタデータで読む（一緒に開けば `.xml` が先に読まれる。無ければ「先頭行＝行数＋数値 2〜3 列」のときだけ読める）。波長はnm→μmに自動変換 |
 | `.xml` | RELABメタデータを `relabMeta` ステートに格納し、後続の `.tab` 読み込みに利用 |
-| `.asc` | XRD ASCII — 空白区切り2列（2θ, Intensity） |
+| `.asc` | XRD ASCII — 空白区切り2列（2θ, Intensity）。反射スペクトルのプリセットでは単位ダイアログの nm → μm 換算が効く |
 | `.txt` | 温度測定データ — 2行目の内容で自動判定。時間を0秒始まりに自動変換 |
 | `.0` / `.0001` / `.opus` | Bruker OPUS バイナリ — `src/opusParser.js`（brukeropus を JS 移植）。マジックバイト `\n\n\xfe\xfe` で検証し、1 ファイル内の各スペクトル（AB/TR/R/SM/RF 等）を個別トレースとして展開。x 軸単位は DXU から判定し、WN→μm 自動変換 |
 | その他 | 空白/タブ区切り2列のフォールバック |
@@ -81,11 +81,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 brukeropus (Python, MIT) を JS 移植。`File.arrayBuffer()` → `parseOpusBuffer(ab)` で `{spectra: [{key, label, x, y, dxu, seriesIndex?, srt?, timeRelative?, ...}]}` を返す。
 
-- **WN/MI 二重保存**: OPUS は同一スペクトルを波数 (cm⁻¹) と波長 (μm) で別ブロックに格納する仕様あり。同一 type のデータが複数候補にマッチするため、`pairDataAndStatus` で `npt == data_count` の組を Phase 1 で確定、残りを Phase 2 で greedy 解決。App.jsx は wavelength-reflectance プリセット時に MI を優先 dedup
+- **WN/MI 二重保存**: OPUS は同一スペクトルを波数 (cm⁻¹) と波長 (μm) で別ブロックに格納する仕様あり。同一 type のデータが複数候補にマッチするため、`pairDataAndStatus` で `npt == data_count` の組を Phase 1 で確定、残りを Phase 2 で greedy 解決。`selectOpusSpectra` が wavelength-reflectance と auto のプリセットで MI を優先 dedup
 - **Series (3D) ブロック** (`type[5]==2`): 1 ブロック内に N 個のスペクトル + STRUCT_3D_INFO (`srt`/`ert` 時刻あり、**位置情報なし**)。各 sub-spectrum を別 trace として展開 (`seriesIndex` 付与)、ラベルは `[label #N]` 表記（手動 Hyperion 測定では位置が記録されないため時刻ではなく順序番号採用）
 - **Compact ブロック** (`type[5]==4`): メタデータ先頭 + 末尾 npt 個が実データ。`raw.length - npt` を offset として読む
 - **較正済 vs 未較正**: ratioed (key='r','a','t' 等) は較正済、`key.endsWith('sm'|'rf')` は raw 単一チャンネル。Series ファイルでは raw をデフォルト非表示 (`newVisibility=false`)
-- **拡張子検出**: OPUS は数字拡張子 (`.0`, `.0001`) または `.opus`。`/^\d+$/.test(ext)` で分岐、マジックバイト `\n\n\xfe\xfe` で再検証
+- **拡張子検出**: OPUS は数字拡張子 (`.0`, `.0001`、重複ダウンロードの `.0 (1)`) または `.opus`。`isOpusExtension(ext)`（`fileLoaders.js`）で分岐、マジックバイト `\n\n\xfe\xfe` で再検証
 - **DPT 検証**: 純正 OPUS の DPT エクスポートと点単位比較で max |Δy| ~5×10⁻¹¹ (Float32 精度) を達成すれば移植正しい
 
 ### Windows 配布と自動アップデート

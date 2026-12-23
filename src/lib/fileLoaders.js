@@ -18,16 +18,33 @@ import {
 
 const EMPTY = { items: [] };
 
+// プリセットの軸ラベルを、ファイルから読んだヘッダーと同じ形（軸ラベル候補）にする
+const presetHeader = (preset) => ({
+    xLabel: PRESET_LABELS[preset].x,
+    yLabel: PRESET_LABELS[preset].y,
+});
+
+// Number('') と Number(null) は 0 になるので、空欄は NaN にして読み飛ばす
+const toNumber = (cell) => {
+    const s = String(cell ?? '').trim();
+    return s === '' ? NaN : Number(s);
+};
+
 const wavenumberToMicron = (xs) =>
     xs.map((v) => (Number.isFinite(v) && v !== 0 ? 10000 / v : NaN));
 
-// OPUS は数字だけの拡張子（.0 / .0001）か .opus
-export const isOpusExtension = (ext) => /^\d+$/.test(ext) || ext === 'opus';
+// OPUS は数字だけの拡張子（.0 / .0001）か .opus。重複ダウンロードで付く「.0 (1)」も含める
+export const isOpusExtension = (ext) =>
+    /^\d+(?: \(\d+\))?$/.test(ext) || ext === 'opus';
 
 // OPUS から取り出したスペクトル群を、プリセットに応じて絞り込み・表示名付けする
 export function selectOpusSpectra(spectra, fileName, presetSelected) {
     let list = spectra;
-    if (presetSelected === 'wavelength-reflectance') {
+    // Auto も軸は波長 (μm) になるので、反射スペクトルと同じ扱いにする
+    const onWavelengthAxis =
+        presetSelected === 'wavelength-reflectance' ||
+        presetSelected === 'auto';
+    if (onWavelengthAxis) {
         // 波長軸のスペクトルだけに絞る（PNT/LGW 等の Trace 軸は除外）
         list = list.filter((sp) => sp.dxu === 'WN' || sp.dxu === 'MI');
         // OPUS は同一物理スペクトルを WN/MI 両方で保存することがあるので MI を優先
@@ -56,9 +73,9 @@ export function selectOpusSpectra(spectra, fileName, presetSelected) {
     const hasCalibrated = list.some((sp) => !isRawChannel(sp));
     const hideRawByDefault = hasSeries && hasCalibrated;
     return list.map((sp) => {
-        // OPUS の DXU=WN（cm⁻¹）→ wavelength-reflectance プリセット時のみ μm に変換
+        // OPUS の DXU=WN（cm⁻¹）→ 波長軸に出すときは μm に変換
         const x =
-            presetSelected === 'wavelength-reflectance' && sp.dxu === 'WN'
+            onWavelengthAxis && sp.dxu === 'WN'
                 ? wavenumberToMicron(sp.x)
                 : sp.x;
         // 表示名: Series なら #N インデックス、複数スペクトルならラベル付き
@@ -73,7 +90,7 @@ export function selectOpusSpectra(spectra, fileName, presetSelected) {
             x,
             y: Array.from(sp.y),
             name,
-            header: PRESET_LABELS['wavelength-reflectance'],
+            header: presetHeader('wavelength-reflectance'),
             visible: !(hideRawByDefault && isRawChannel(sp)),
         };
     });
@@ -118,79 +135,53 @@ function loadTimeTemperature(lines, fileName) {
     const y = [];
     for (const dl of dataLines) {
         const cols = dl.split('\t').map((c) => c.trim());
-        const xv = Number(cols[xIdx]);
-        const yv = Number(cols[yIdx]);
+        const xv = toNumber(cols[xIdx]);
+        const yv = toNumber(cols[yIdx]);
         if (Number.isFinite(xv) && Number.isFinite(yv)) {
             x.push(xv);
             y.push(yv);
         }
     }
+    if (!x.length) return EMPTY;
     // 時間は 0 秒始まりにそろえる
-    if (x.length) {
-        const start = x[0];
-        for (let i = 0; i < x.length; i++) x[i] -= start;
-    }
+    const start = x[0];
+    for (let i = 0; i < x.length; i++) x[i] -= start;
     return {
-        items: [single(x, y, fileName, PRESET_LABELS['time-temperature'])],
+        items: [single(x, y, fileName, presetHeader('time-temperature'))],
         labels: PRESET_LABELS['time-temperature'],
     };
 }
 
-// CSV: 先頭行が数値でなければヘッダーありとみなし、1・2 列目を x・y に使う
-function loadCsv(text, lines, fileName, toMicron) {
-    const nonEmpty = lines.filter(Boolean);
-    if (!nonEmpty.length) return EMPTY;
-    const firstParsed = Papa.parse(nonEmpty[0], { header: false }).data[0];
-    let hasHeader = false;
-    let headerX = null;
-    let headerY = null;
-    if (firstParsed && firstParsed.length >= 2) {
-        const v0 = Number(firstParsed[0]);
-        const v1 = Number(firstParsed[1]);
-        if (!Number.isFinite(v0) || !Number.isFinite(v1)) {
-            hasHeader = true;
-            headerX = String(firstParsed[0]).trim();
-            headerY = String(firstParsed[1]).trim();
-        }
-    }
+// CSV: 先頭行が数値でなければヘッダーありとみなし、1・2 列目を x・y に使う。
+// 列は番号で取る（列名をキーにすると、整数の列名が先に並んで列が入れ替わる）
+function loadCsv(text, fileName, toMicron) {
     // 文字列を渡した Papa.parse は同期的に結果を返す
-    const res = Papa.parse(text, {
-        header: hasHeader,
-        dynamicTyping: true,
-        skipEmptyLines: true,
-    });
+    const rows = Papa.parse(text, { skipEmptyLines: true }).data;
+    const isText = (cell) =>
+        cell.trim() !== '' && !Number.isFinite(toNumber(cell));
+    const first = rows[0] ?? [];
+    const hasHeader =
+        first.length >= 2 && (isText(first[0]) || isText(first[1]));
     const x = [];
     const y = [];
-    if (hasHeader && res.data.length) {
-        const fields = Object.keys(res.data[0]);
-        const xKey = fields[0];
-        const yKey = fields[1] || fields[0];
-        for (const row of res.data) {
-            const xv = Number(row[xKey]);
-            const yv = Number(row[yKey]);
-            if (Number.isFinite(xv) && Number.isFinite(yv)) {
-                x.push(xv);
-                y.push(yv);
-            }
-        }
-    } else {
-        for (const row of res.data) {
-            if (!row || row.length < 2) continue;
-            const xv = Number(row[0]);
-            const yv = Number(row[1]);
-            if (Number.isFinite(xv) && Number.isFinite(yv)) {
-                x.push(xv);
-                y.push(yv);
-            }
+    for (const row of hasHeader ? rows.slice(1) : rows) {
+        const xv = toNumber(row[0]);
+        const yv = toNumber(row[1]);
+        if (Number.isFinite(xv) && Number.isFinite(yv)) {
+            x.push(xv);
+            y.push(yv);
         }
     }
+    if (!x.length) return EMPTY;
     return {
         items: [
             single(
                 toMicron(x),
                 y,
                 fileName,
-                hasHeader ? { xLabel: headerX, yLabel: headerY } : null,
+                hasHeader
+                    ? { xLabel: first[0].trim(), yLabel: first[1].trim() }
+                    : null,
             ),
         ],
     };
@@ -207,32 +198,21 @@ function loadRelabTab(text, fileName, meta) {
             ({ x, y } = parseDPT(text));
         }
     } else if (isRelabTabFile(text)) {
-        const lines = text.split(/\r?\n/).map((l) => l.trim());
-        const n = parseInt(lines[0], 10);
-        for (let i = 1; i <= n && i < lines.length; ++i) {
-            const t = lines[i];
-            if (!t) continue;
-            const m = t.match(
-                /^\s*([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)(?:\s+[-+]?\d+(?:\.\d+)?)?\s*$/,
-            );
-            if (m) {
-                const xv = parseFloat(m[1]);
-                const yv = parseFloat(m[2]);
-                if (Number.isFinite(xv) && Number.isFinite(yv)) {
-                    x.push(xv);
-                    y.push(yv);
-                }
-            }
-        }
+        // 先頭は行数。残りの行が数値 2〜3 列なのは isRelabTabFile で確かめてある
+        const rows = parseWhitespaceSeparated(
+            text.trimStart().replace(/^\d+/, ''),
+        );
+        const n = parseInt(text, 10);
+        x = rows.x.slice(0, n);
+        y = rows.y.slice(0, n);
     } else {
         ({ x, y } = parseDPT(text));
     }
+    if (!x.length) return EMPTY;
     // RELAB TAB は nm 保存なので μm へ変換（XML メタあり/なし双方に適用）
-    if (x.length) x = x.map((v) => v / 1000);
+    x = x.map((v) => v / 1000);
     return {
-        items: [
-            single(x, y, fileName, PRESET_LABELS['wavelength-reflectance']),
-        ],
+        items: [single(x, y, fileName, presetHeader('wavelength-reflectance'))],
         labels: PRESET_LABELS['wavelength-reflectance'],
     };
 }
@@ -243,6 +223,8 @@ export function loadTextFile(
     fileName,
     { presetSelected, unitOverride = null, relabMeta = {} },
 ) {
+    // バイナリを文字として読むと、たまたま数字に見えた所が点になる
+    if (text.includes('\0')) return EMPTY;
     const lname = fileName.toLowerCase();
     const ext = lname.split('.').pop();
     const lines = text.split(/\r?\n/);
@@ -261,7 +243,7 @@ export function loadTextFile(
             );
     if (isTimeTemp) return loadTimeTemperature(lines, fileName);
 
-    if (ext === 'csv') return loadCsv(text, lines, fileName, toMicron);
+    if (ext === 'csv') return loadCsv(text, fileName, toMicron);
 
     if (ext === 'xml') {
         try {
@@ -278,7 +260,7 @@ export function loadTextFile(
         if (!x.length) return EMPTY;
         return {
             items: [
-                single(x, y, fileName, PRESET_LABELS['wavelength-reflectance']),
+                single(x, y, fileName, presetHeader('wavelength-reflectance')),
             ],
             labels: PRESET_LABELS['wavelength-reflectance'],
         };
@@ -288,13 +270,21 @@ export function loadTextFile(
         const { x, y } = parseWhitespaceSeparated(text);
         if (!x.length) return EMPTY;
         return {
-            items: [single(x, y, fileName, PRESET_LABELS['spacing-intensity'])],
+            items: [
+                single(
+                    toMicron(x),
+                    y,
+                    fileName,
+                    presetHeader('spacing-intensity'),
+                ),
+            ],
             labels: PRESET_LABELS['spacing-intensity'],
         };
     }
 
     // その他: 空白/タブ区切り 2 列のフォールバック
     const { x, y } = parseWhitespaceSeparated(text);
+    if (!x.length) return EMPTY;
     return { items: [single(toMicron(x), y, fileName, null)] };
 }
 
