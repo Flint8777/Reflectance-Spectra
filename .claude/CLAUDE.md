@@ -106,7 +106,7 @@ Windows の正規配布は **NSIS インストーラ版**（`Reflectance-Spectra
 
 > **リリース成果物の整合性**: `release.yml` は `latest.yml` が生成されていること、その `url` がビルドした `*_win_setup.exe` 名と一致することを検査する。ずれると electron-updater の更新が 404 になる。インストーラのファイル名（`build.nsis.artifactName`）を変えるときは `cleanupDownloadedInstallers()` と portable 版のアセット検索（`_win_setup.exe` で終わる名前）も合わせる。
 
-> **インストール場所**: 既定は per-user の `%LOCALAPPDATA%\Programs\Reflectance Spectra Viewer\`（管理者権限不要）。インストーラは旧 portable 版の配置先 `%LOCALAPPDATA%\ReflectanceSpectraViewer\` を、インストール先が別のときだけ削除する。
+> **インストール場所**: 既定は per-user の `%LOCALAPPDATA%\Programs\Reflectance Spectra Viewer\`（管理者権限不要）。インストーラは旧 portable 版の配置先 `%LOCALAPPDATA%\ReflectanceSpectraViewer\` を、インストール先がその外にあるときだけ削除する（中に入れたときに消すと、入れたばかりのアプリごと消える）。
 
 > **userData / ログのパス**: Electron の userData は `%APPDATA%\reflectance-spectra-viewer\`（小文字ハイフン、`package.json` の `name` に由来）。更新の診断ログは同フォルダの `updater.log`（GUI プロセスの console は捨てられるので、「更新を押しても何も起きない」はまずここを見る）。完全リセット時はインストール先のアンインストールに加えて userData も削除する。
 
