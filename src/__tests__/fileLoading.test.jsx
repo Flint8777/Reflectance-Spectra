@@ -94,6 +94,165 @@ describe('ファイル読み込み', () => {
     });
 });
 
+describe('開いたファイルを取りこぼさない', () => {
+    const wn = (name) =>
+        csv(name, 'Wavenumber,Reflectance', [
+            [5000, 0.1],
+            [4000, 0.2],
+        ]);
+    const wl = (name) =>
+        csv(name, 'Wavelength,Reflectance', [
+            [1, 0.1],
+            [2, 0.2],
+        ]);
+    const names = () =>
+        plotData()
+            .map((t) => t.name)
+            .sort();
+    const click = (text) =>
+        act(async () => {
+            fireEvent.click(screen.getByText(text));
+        });
+    const dropOnWindow = (files) =>
+        act(async () => {
+            fireEvent.drop(document.querySelector('.app'), {
+                dataTransfer: { files, getData: () => '' },
+            });
+        });
+    const notice = () =>
+        document.querySelector('.notice-message')?.textContent ?? '';
+    const xTitle = () => globalThis.__plotProps.layout.xaxis.title.text;
+
+    it('Wavenumber の CSV を 2 つ開いても、1 回の確認で両方を換算する', async () => {
+        startReflectance();
+        await upload([wn('a.csv'), wn('b.csv')]);
+        await click('Apply');
+        await waitFor(() => screen.getByText('Convert'));
+        expect(document.querySelector('.confirm-body').textContent).toMatch(
+            /a\.csv.*b\.csv/,
+        );
+        await click('Convert');
+        await waitFor(() => expect(names()).toEqual(['a.csv', 'b.csv']));
+        for (const t of plotData()) expect(t.x).toEqual([2, 2.5]);
+        expect(document.querySelector('.confirm-dialog')).toBeNull();
+    });
+
+    it('確認ダイアログの間に別の Wavenumber の CSV を開いても、順に確認する', async () => {
+        render(<App />);
+        await click('Auto');
+        await upload([wn('a.csv')]);
+        await waitFor(() => screen.getByText('Convert'));
+        await dropOnWindow([wn('b.csv')]);
+        await act(() => new Promise((r) => setTimeout(r, 50)));
+        await click('Convert');
+        await click('Keep as-is');
+        await waitFor(() => expect(names()).toEqual(['a.csv', 'b.csv']));
+        const x = Object.fromEntries(plotData().map((t) => [t.name, t.x]));
+        expect(x).toEqual({ 'a.csv': [2, 2.5], 'b.csv': [5000, 4000] });
+    });
+
+    it('単位ダイアログの間に別の CSV を開いても、両方の単位を聞く', async () => {
+        startReflectance();
+        await upload([wl('a.csv'), dpt('d.dpt', [[1, 0.1]])]);
+        fireEvent.click(screen.getByLabelText(/nm/));
+        await dropOnWindow([wl('b.csv')]);
+        await click('Apply');
+        await waitFor(() =>
+            expect(names()).toEqual(['a.csv', 'b.csv', 'd.dpt']),
+        );
+        const x = Object.fromEntries(plotData().map((t) => [t.name, t.x]));
+        expect(x['a.csv']).toEqual([0.001, 0.002]);
+        expect(x['b.csv']).toEqual([1, 2]);
+    });
+
+    it('読めなかったファイルは、続けて出ても全部の名前を知らせる', async () => {
+        render(<App />);
+        await click('Auto');
+        await upload([new File([''], 'x.csv')]);
+        await waitFor(() => expect(notice()).toMatch(/x\.csv/));
+        await upload([new File([''], 'y.txt')]);
+        await waitFor(() => expect(notice()).toMatch(/y\.txt/));
+        expect(notice()).toMatch(/x\.csv/);
+        expect(plotData()).toHaveLength(0);
+    });
+
+    it('Data Type を選ぶ前に落としたファイルは、選んだあとに単位を聞いて読む', async () => {
+        render(<App />);
+        await dropOnWindow([wl('a.csv')]);
+        await act(() => new Promise((r) => setTimeout(r, 50)));
+        expect(plotData()).toHaveLength(0);
+        await click('Reflectance Spectra');
+        expect(screen.getByText('Select Wavelength Unit')).toBeInTheDocument();
+        await click('Apply');
+        await waitFor(() => expect(names()).toEqual(['a.csv']));
+    });
+
+    it('グループを閉じる確認の間に読み終わったファイルは残る', async () => {
+        startReflectance();
+        await upload([dpt('a.dpt', [[1, 0.1]])]);
+        await waitFor(() => expect(names()).toEqual(['a.dpt']));
+        const tab = screen
+            .getAllByTitle(/Drop a spectrum here/)
+            .find((el) => el.textContent === '2');
+        fireEvent.contextMenu(tab);
+        fireEvent.click(screen.getByText('Close Group'));
+        await dropOnWindow([dpt('b.dpt', [[1, 0.2]])]);
+        await waitFor(() => expect(names()).toEqual(['a.dpt', 'b.dpt']));
+        await click('Close');
+        expect(names()).toEqual(['a.dpt', 'b.dpt']);
+    });
+
+    it('RELAB の .xml と .tab を一緒に開いても、XML のメタで読む', async () => {
+        const field = (name, loc, len) =>
+            `<Field_Character><name>${name}</name><field_location unit="byte">${loc}</field_location><field_length unit="byte">${len}</field_length></Field_Character>`;
+        const xml = `<file_name>r.tab</file_name><records>2</records>${field('Wavelength', 1, 7)}${field('Reflectance', 15, 6)}`;
+        startReflectance();
+        // 真ん中の列は反射率ではないので、メタを使わずに読むと y が 9 になる
+        await upload([
+            new File(
+                ['2\n 500.0    9.0  0.100\n 600.0    9.0  0.200\n'],
+                'r.tab',
+            ),
+            new File([xml], 'r.xml'),
+        ]);
+        await waitFor(() => expect(names()).toEqual(['r.tab']));
+        expect(plotData()[0].x).toEqual([0.5, 0.6]);
+        expect(plotData()[0].y).toEqual([0.1, 0.2]);
+    });
+
+    it('Auto で DPT を開いても軸ラベルが消えない', async () => {
+        render(<App />);
+        await click('Auto');
+        await upload([dpt('a.dpt', [[1, 0.1]])]);
+        await waitFor(() => expect(names()).toEqual(['a.dpt']));
+        expect(xTitle()).toBe('Wavelength (μm)');
+    });
+
+    it('Auto で全部外してから開き直すと、軸ラベルがそのファイルのものに戻る', async () => {
+        render(<App />);
+        await click('Auto');
+        const open = async (name, header) => {
+            await upload([csv(name, header, [[1, 2]])]);
+            await waitFor(() => expect(names()).toEqual([name]));
+        };
+        const unloadAll = async () => {
+            fireEvent.click(screen.getByTitle('Unload All'));
+            await act(async () => {
+                fireEvent.click(
+                    document.querySelector('.confirm-dialog .danger-btn'),
+                );
+            });
+        };
+        await open('a.csv', 'Wavelength (nm),Reflectance');
+        await unloadAll();
+        await open('b.csv', 'Time (s),Temperature (C)');
+        expect(xTitle()).toBe('Time (s)');
+        await unloadAll();
+        await open('c.csv', 'Wavelength (nm),Reflectance');
+        expect(xTitle()).toBe('Wavelength (nm)');
+    });
+});
+
 describe('凡例とアンロード', () => {
     const loadTwo = async () => {
         startReflectance();
