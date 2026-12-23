@@ -24,6 +24,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/components/icons.jsx` — `IconButton` と SVG アイコン
 - `src/lib/legendOrder.js` — 凡例の並び（`groupLegendFiles`）。左パネルとスタックの上下が同じ順を使う
 - `src/components/panels.jsx` — 左パネルに置く設定（`StackPanel`）と、名前の書き換え（`EditableName` / `GroupRename`。Electron では `prompt()` が使えない）。プロットを見ながら動かすものはダイアログにしない
+- `src/lib/measure.js` / `src/components/MeasurePanel.jsx` — 波長の値と比の表。`entries` の元データから計算し、規格化・スタックは反映しない。データの範囲の外は値を作らず null
+- `src/hooks/useStoredState.js` — localStorage に残す state。キーを変えるときは部品の `key` も変える（初回にだけ読む）
 - `src/components/dialogs.jsx` — `ConfirmDialog` / `NoticeBanner` / 各種設定ダイアログ / `UpdateDialog` と `cleanIpcErrorMessage`
 - `src/hooks/useEntryField.js` — `entries` からフィールド別の並列配列を派生（参照安定）
 - `src/hooks/useUpdater.js` — アップデート関連のステート・起動 3 秒後の自動チェック・進捗/エラー購読・ダイアログ開閉

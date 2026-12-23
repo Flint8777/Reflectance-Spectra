@@ -25,10 +25,12 @@ import {
     NameIcon,
     NormalizeIcon,
     StackIcon,
+    TableIcon,
     UnloadIcon,
     UpdateIcon,
     ZoomResetIcon,
 } from './components/icons.jsx';
+import { MeasurePanel } from './components/MeasurePanel.jsx';
 import { EditableName, GroupRename, StackPanel } from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
@@ -61,6 +63,13 @@ const withTraceColor = (entry, color) => ({
     ...entry,
     trace: { ...entry.trace, line: { ...entry.trace.line, color } },
 });
+
+// 軸の題の末尾の括弧から単位を取り出す（"Wavelength (μm)" → "μm"）
+const unitOf = (label) => {
+    // 括弧の中に「(」を許すと、「(」の連続で 2 乗の時間かかる
+    const m = String(label || '').match(/\(([^()]+)\)\s*$/);
+    return m ? ` ${m[1]}` : '';
+};
 
 const notNormalizedMessage = (names, wavelength) =>
     names.length === 1
@@ -158,6 +167,7 @@ export default function App() {
     const [stackEnabled, setStackEnabled] = useState(false);
     const [stackGap, setStackGap] = useState(0);
     const [showExportDialog, setShowExportDialog] = useState(false);
+    const [showMeasure, setShowMeasure] = useState(false);
 
     // アップデート関連
     // 関連付け・起動引数で渡されたファイル。データタイプを選ぶまで保留する
@@ -825,6 +835,26 @@ export default function App() {
         [legendFiles, visibility],
     );
 
+    // 値の表に出すスペクトル。規格化・スタックをする前の、読み込んだままの値を使う
+    const measuredSpectra = useMemo(
+        () =>
+            visibleIndices.map((i) => ({
+                key: i,
+                name: traces[i].name || filesInfo[i],
+                color: traces[i].line?.color,
+                x: traces[i].x,
+                y: traces[i].y,
+            })),
+        [visibleIndices, traces, filesInfo],
+    );
+
+    // 表の出し入れと行数でプロットの高さが変わる。Plotly は window の resize で測り直す
+    const measureRows = showMeasure ? visibleIndices.length : -1;
+    // biome-ignore lint/correctness/useExhaustiveDependencies: 高さが変わるきっかけとして見る
+    React.useEffect(() => {
+        window.dispatchEvent(new Event('resize'));
+    }, [measureRows]);
+
     // 現在のグループのみ表示 + スタック適用（単位高さにスケール後、順位 × offset を加算）
     const visibleTraces = useMemo(() => {
         return normalizedTraces.map((t, i) => {
@@ -1387,6 +1417,17 @@ export default function App() {
                         )}
                     </div>
                     <IconButton
+                        onClick={() => setShowMeasure((v) => !v)}
+                        disabled={visibleIndices.length === 0 && !showMeasure}
+                        title={
+                            showMeasure
+                                ? 'Hide values at wavelengths'
+                                : 'Values at wavelengths'
+                        }
+                    >
+                        <TableIcon />
+                    </IconButton>
+                    <IconButton
                         onClick={() => setShowExportDialog(true)}
                         disabled={visibleIndices.length === 0}
                         title={
@@ -1514,13 +1555,6 @@ export default function App() {
                         {(() => {
                             if (dataCoord.x == null || dataCoord.y == null)
                                 return '—';
-                            const unitOf = (label) => {
-                                const m = String(label || '').match(
-                                    // 括弧の中に「(」を許すと、「(」の連続で 2 乗の時間かかる
-                                    /\(([^()]+)\)\s*$/,
-                                );
-                                return m ? ` ${m[1]}` : '';
-                            };
                             const xu = unitOf(xLabel);
                             const yu =
                                 normalizationMode === 'none'
@@ -1951,32 +1985,46 @@ export default function App() {
                         })()}
                     </div>
                 </div>
-                <div className="viewer">
-                    <div className="plot-wrap">
-                        <Plot
-                            ref={plotRef}
-                            data={visibleTraces}
-                            layout={layout}
-                            config={config}
-                            onRelayout={onRelayout}
-                            style={{ width: '100%', height: '100%' }}
-                            useResizeHandler
+                <div className="viewer-column">
+                    <div className="viewer">
+                        <div className="plot-wrap">
+                            <Plot
+                                ref={plotRef}
+                                data={visibleTraces}
+                                layout={layout}
+                                config={config}
+                                onRelayout={onRelayout}
+                                style={{ width: '100%', height: '100%' }}
+                                useResizeHandler
+                            />
+                        </div>
+                        <div className="crosshair-overlay">
+                            {cross.x != null && cross.y != null && (
+                                <div className="crosshair-layer">
+                                    <div
+                                        className="cross-vert"
+                                        style={{ left: cross.x }}
+                                    />
+                                    <div
+                                        className="cross-hori"
+                                        style={{ top: cross.y }}
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    {showMeasure && (
+                        <MeasurePanel
+                            key={presetSelected}
+                            spectra={measuredSpectra}
+                            preset={presetSelected}
+                            unit={unitOf(xLabel).trim()}
+                            cursorX={dataCoord.x}
+                            onNotice={(type, message) =>
+                                setNotice({ type, message, id: Date.now() })
+                            }
                         />
-                    </div>
-                    <div className="crosshair-overlay">
-                        {cross.x != null && cross.y != null && (
-                            <div className="crosshair-layer">
-                                <div
-                                    className="cross-vert"
-                                    style={{ left: cross.x }}
-                                />
-                                <div
-                                    className="cross-hori"
-                                    style={{ top: cross.y }}
-                                />
-                            </div>
-                        )}
-                    </div>
+                    )}
                 </div>
             </div>
             {showHeaderDialog && (

@@ -39,6 +39,7 @@
 - [ファイルの読み込み](./load-files.md)（`load-*`）— Data Type の選択、ファイル選択・起動引数・追加読み込み、nm/µm の単位ダイアログ。2026-12-18 に `load-preset`・`load-chooser`・`load-unit`・`load-immediate`・`load-add`・`load-argv` を手順どおり通した
 - [規格化](./normalize.md)（`norm-*`）— 指定波長・最大値・Min-Max、範囲外の警告、解除。手順は未通し（Min-Max の選択と Apply だけ試した）
 - [スタック表示](./stack.md)（`stack-*`）— 重ねて表示、間隔のスライダー、解除。手順は未通し（スタック開始とスライダーだけ試した）
+- [波長の値と比の表](./measure.md)（`measure-*`）— 表の出し入れ、列の指定、カーソルの値、コピー。2026-12-23 に通した
 - [図の書き出し](./export.md)（`export-*`）— SVG / PNG の保存。手順は未通し（SVG の保存だけ試した）
 - [凡例とグループ](./legend-groups.md)（`legend-*`）— 表示の切替、Unload と Undo、Unload All、グループのメニュー。手順は未通し（Unload・Undo・右クリックのメニューだけ試した）
 
