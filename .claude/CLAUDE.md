@@ -23,8 +23,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/lib/textParsers.js` — テキスト形式のパーサ（`parseDPT` / `parseWhitespaceSeparated` / `isRelabTabFile` / `extractRelabMeta` / `parseRelabTab`）
 - `src/components/icons.jsx` — `IconButton` と SVG アイコン
 - `src/lib/legendOrder.js` — 凡例の並び（`groupLegendFiles`）。左パネルとスタックの上下が同じ順を使う
-- `src/components/panels.jsx` — 左パネルに置く設定（`StackPanel`）と、名前の書き換え（`EditableName` / `GroupRename`。Electron では `prompt()` が使えない）。プロットを見ながら動かすものはダイアログにしない
+- `src/components/panels.jsx` — 左パネルに置く設定（`StackPanel` / `CalculatePanel`）と、名前の書き換え（`EditableName` / `GroupRename`。Electron では `prompt()` が使えない）。プロットを見ながら動かすものはダイアログにしない
 - `src/lib/measure.js` / `src/components/MeasurePanel.jsx` — 波長の値と比の表。`entries` の元データから計算し、規格化・スタックは反映しない。データの範囲の外は値を作らず null
+- `src/lib/derive.js` — 比・差・平均の計算。結果は普通の `entries` として足し、`trace.meta` に `quantity`（`ratio` / `difference`。縦軸の名前と基準線が決まる）と `sd`（±1 SD の線）を持たせる。グループへのコピーでも一緒に移る
 - `src/hooks/useStoredState.js` — localStorage に残す state。キーを変えるときは部品の `key` も変える（初回にだけ読む）
 - `src/components/dialogs.jsx` — `ConfirmDialog` / `NoticeBanner` / 各種設定ダイアログ / `UpdateDialog` と `cleanIpcErrorMessage`
 - `src/hooks/useEntryField.js` — `entries` からフィールド別の並列配列を派生（参照安定）

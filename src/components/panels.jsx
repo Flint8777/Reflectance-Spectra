@@ -69,6 +69,88 @@ export function GroupRename({ name, onRename }) {
     );
 }
 
+const ALL_OTHERS = 'all';
+
+// 表示中のスペクトルから比・差・平均を作る。選んだものはデータ（y の配列）で覚える。
+// 番号で覚えると、ほかの行を外したときに別のスペクトルを指してしまう
+export function CalculatePanel({ spectra, onCombine, onMean }) {
+    const [pickedA, setPickedA] = useState(null);
+    const [pickedB, setPickedB] = useState(null);
+    const find = (picked, fallback) => {
+        const i = spectra.findIndex((s) => s.y === picked);
+        return i >= 0 ? i : Math.min(fallback, spectra.length - 1);
+    };
+    const b = find(pickedB, 1);
+    const a = pickedA === ALL_OTHERS ? ALL_OTHERS : find(pickedA, 0);
+    const targets =
+        a === ALL_OTHERS ? spectra.filter((_, i) => i !== b) : [spectra[a]];
+    const ready = spectra.length >= 2 && a !== b;
+    const averaged = spectra.filter((s) => !s.isMean);
+    const options = spectra.map((s, i) => (
+        <option key={s.key} value={i}>
+            {s.name}
+        </option>
+    ));
+    return (
+        <div className="side-panel calculate-panel">
+            <span className="side-panel-title">
+                Calculate from loaded values (not normalized)
+            </span>
+            <label>
+                A
+                <select
+                    value={a}
+                    onChange={(e) =>
+                        setPickedA(
+                            e.target.value === ALL_OTHERS
+                                ? ALL_OTHERS
+                                : spectra[e.target.value].y,
+                        )
+                    }
+                >
+                    {options}
+                    <option value={ALL_OTHERS}>
+                        All other visible spectra
+                    </option>
+                </select>
+            </label>
+            <label>
+                B
+                <select
+                    value={b}
+                    onChange={(e) => setPickedB(spectra[e.target.value].y)}
+                >
+                    {options}
+                </select>
+            </label>
+            <div className="calculate-buttons">
+                <button
+                    type="button"
+                    disabled={!ready}
+                    onClick={() => onCombine('ratio', targets, spectra[b])}
+                >
+                    A / B
+                </button>
+                <button
+                    type="button"
+                    disabled={!ready}
+                    onClick={() => onCombine('difference', targets, spectra[b])}
+                >
+                    A − B
+                </button>
+                <button
+                    type="button"
+                    disabled={averaged.length < 2}
+                    title="Point-by-point mean, with thin lines at ± 1 sample standard deviation"
+                    onClick={() => onMean(averaged)}
+                >
+                    {`Mean ± SD of ${averaged.length} visible`}
+                </button>
+            </div>
+        </div>
+    );
+}
+
 // スタックの間隔。線を隠さずに動かせるよう、ダイアログではなく左パネルに置く
 export function StackPanel({ gap, onGapChange }) {
     return (

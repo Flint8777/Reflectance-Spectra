@@ -242,6 +242,23 @@ body,
     min-width: 0;
 }
 
+.calculate-panel label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.calculate-panel select {
+    flex: 1;
+    min-width: 0;
+}
+
+.calculate-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
 .legend-scroll {
     flex: 1;
     overflow-y: auto;

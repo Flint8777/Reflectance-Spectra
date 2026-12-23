@@ -17,6 +17,7 @@ import {
     ArrowDownIcon,
     ArrowUpIcon,
     AutoFitYIcon,
+    CalculateIcon,
     CustomOrderIcon,
     ExportIcon,
     ExtIcon,
@@ -31,10 +32,16 @@ import {
     ZoomResetIcon,
 } from './components/icons.jsx';
 import { MeasurePanel } from './components/MeasurePanel.jsx';
-import { EditableName, GroupRename, StackPanel } from './components/panels.jsx';
+import {
+    CalculatePanel,
+    EditableName,
+    GroupRename,
+    StackPanel,
+} from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
 import { useUpdater } from './hooks/useUpdater.js';
+import { combine, meanAndSpread, spreadLines } from './lib/derive.js';
 import { isOpusExtension, loadFile } from './lib/fileLoaders.js';
 import { groupLegendFiles } from './lib/legendOrder.js';
 import {
@@ -69,6 +76,22 @@ const unitOf = (label) => {
     // 括弧の中に「(」を許すと、「(」の連続で 2 乗の時間かかる
     const m = String(label || '').match(/\(([^()]+)\)\s*$/);
     return m ? ` ${m[1]}` : '';
+};
+
+// 比と差は元のスペクトルと縦軸の意味が違うので、専用のグループに入れて名前と基準線を付ける
+const QUANTITIES = {
+    ratio: {
+        group: 'Ratio',
+        sign: '/',
+        baseline: 1,
+        label: () => 'Ratio',
+    },
+    difference: {
+        group: 'Difference',
+        sign: '−',
+        baseline: 0,
+        label: (yLabel) => `Difference in ${yLabel}`,
+    },
 };
 
 const notNormalizedMessage = (names, wavelength) =>
@@ -168,6 +191,7 @@ export default function App() {
     const [stackGap, setStackGap] = useState(0);
     const [showExportDialog, setShowExportDialog] = useState(false);
     const [showMeasure, setShowMeasure] = useState(false);
+    const [showCalculate, setShowCalculate] = useState(false);
 
     // アップデート関連
     // 関連付け・起動引数で渡されたファイル。データタイプを選ぶまで保留する
@@ -661,6 +685,108 @@ export default function App() {
         setLegendSortKey('custom');
     };
 
+    // 番号のグループを足して id を返す。グループが無い間に読み込んだ分は、そこへ入れる
+    const addGroup = (name) => {
+        const nums = groups
+            .map((gr) => Number(gr.id))
+            .filter((n) => Number.isFinite(n));
+        const id = String(nums.length ? Math.max(...nums) + 1 : 1);
+        setGroups((prev) => [...prev, { id, name: name ?? id }]);
+        if (activeGroupId === null) {
+            const counters = groupColorCountersRef.current;
+            counters[id] = counters[null] ?? 0;
+            setEntries((prev) =>
+                prev.map((en) =>
+                    en.groupId === null ? { ...en, groupId: id } : en,
+                ),
+            );
+        }
+        return id;
+    };
+
+    const uniqueFileName = (name, taken) => {
+        let file = name;
+        for (let n = 2; taken.has(file); n++) file = `${name} (${n})`;
+        taken.add(file);
+        return file;
+    };
+
+    // items は { name, color, x, y, meta }
+    const addDerived = (items, groupId) => {
+        const taken = new Set(filesInfo);
+        const added = items.map(({ name, color, x, y, meta }) => {
+            const file = uniqueFileName(name, taken);
+            return {
+                trace: {
+                    x,
+                    y,
+                    type: 'scattergl',
+                    mode: 'lines',
+                    line: { width: 1.5, color },
+                    name: file,
+                    meta,
+                },
+                file,
+                visible: true,
+                groupId,
+            };
+        });
+        setEntries((prev) => [...prev, ...added]);
+    };
+
+    const noOverlap = (names) =>
+        setNotice({
+            type: 'warning',
+            message: `No overlapping x range: ${names.join(', ')}`,
+            id: Date.now(),
+        });
+
+    const combineSpectra = (quantity, targets, b) => {
+        const { group, sign } = QUANTITIES[quantity];
+        const results = targets.map((a) => ({
+            name: `${a.name} ${sign} ${b.name}`,
+            color: a.color,
+            meta: { quantity },
+            ...combine(a, b, quantity),
+        }));
+        const made = results.filter((r) => r.x);
+        if (made.length < results.length)
+            noOverlap(results.filter((r) => !r.x).map((r) => r.name));
+        if (!made.length) return;
+        const groupId =
+            groups.find((g) => g.name === group)?.id ?? addGroup(group);
+        addDerived(made, groupId);
+        setActiveGroupId(groupId);
+        setYRange(null);
+    };
+
+    const addMean = (spectra) => {
+        const result = meanAndSpread(spectra);
+        if (!result) {
+            noOverlap(spectra.map((s) => s.name));
+            return;
+        }
+        const counters = groupColorCountersRef.current;
+        const used = counters[activeGroupId] ?? 0;
+        counters[activeGroupId] = used + 1;
+        const kinds = new Set(spectra.map((s) => traces[s.key].meta?.quantity));
+        addDerived(
+            [
+                {
+                    name: `Mean of ${spectra.length}`,
+                    color: palette[used % palette.length],
+                    x: result.x,
+                    y: result.y,
+                    meta: {
+                        sd: result.sd,
+                        quantity: kinds.size === 1 ? [...kinds][0] : undefined,
+                    },
+                },
+            ],
+            activeGroupId,
+        );
+    };
+
     const applyInlineRange = useCallback(
         (axis) => {
             const parseOrNull = (s) => {
@@ -844,6 +970,7 @@ export default function App() {
                 color: traces[i].line?.color,
                 x: traces[i].x,
                 y: traces[i].y,
+                isMean: !!traces[i].meta?.sd,
             })),
         [visibleIndices, traces, filesInfo],
     );
@@ -879,6 +1006,38 @@ export default function App() {
         visibleIndices,
         xRange,
     ]);
+
+    // 平均に付ける ± 1 SD の線。凡例にも一覧にも出さない
+    const spreadTraces = useMemo(
+        () =>
+            visibleIndices.flatMap((i) => {
+                const { sd } = traces[i].meta ?? {};
+                if (!sd) return [];
+                return spreadLines(traces[i].y, visibleTraces[i].y, sd).map(
+                    (y) => ({
+                        ...visibleTraces[i],
+                        y,
+                        meta: undefined,
+                        showlegend: false,
+                        line: { ...visibleTraces[i].line, width: 0.75 },
+                        opacity: 0.6,
+                    }),
+                );
+            }),
+        [visibleIndices, traces, visibleTraces],
+    );
+    const plotData = useMemo(
+        () => [...visibleTraces, ...spreadTraces],
+        [visibleTraces, spreadTraces],
+    );
+
+    // 表示中が比だけ・差だけのときの、縦軸の名前と基準線
+    const shownQuantity = useMemo(() => {
+        const kinds = new Set(
+            visibleIndices.map((i) => traces[i].meta?.quantity),
+        );
+        return kinds.size === 1 ? QUANTITIES[[...kinds][0]] : undefined;
+    }, [visibleIndices, traces]);
 
     // 現在の X 表示範囲における可視トレースの y min/max に合わせて Y 軸を自動調整
     const autoFitY = useCallback(() => {
@@ -949,32 +1108,58 @@ export default function App() {
 
     const displayYLabel = useMemo(() => {
         // スタックは 1 本ずつ高さをそろえ直すので、規格化の違いは残らない
-        if (stackEnabled) return `${yLabel} [Stacked]`;
-        let base = yLabel;
+        const quantity = shownQuantity ? shownQuantity.label(yLabel) : yLabel;
+        if (stackEnabled) return `${quantity} [Stacked]`;
+        let base = quantity;
         if (normalizationMode === 'wavelength')
-            base = `${yLabel} (Normalized @ ${normalizationWavelength})`;
+            base = `${quantity} (Normalized @ ${normalizationWavelength})`;
         else if (normalizationMode === 'max') {
             base =
                 normalizationMaxScope === 'view'
-                    ? `${yLabel} (Normalized to max in view)`
-                    : `${yLabel} (Normalized to max)`;
+                    ? `${quantity} (Normalized to max in view)`
+                    : `${quantity} (Normalized to max)`;
         } else if (normalizationMode === 'minmax') {
             base =
                 normalizationMaxScope === 'view'
-                    ? `${yLabel} (Min-Max in view)`
-                    : `${yLabel} (Min-Max [0, 1])`;
+                    ? `${quantity} (Min-Max in view)`
+                    : `${quantity} (Min-Max [0, 1])`;
         }
         return base;
     }, [
         yLabel,
+        shownQuantity,
         normalizationMode,
         normalizationWavelength,
         normalizationMaxScope,
         stackEnabled,
     ]);
 
+    // 規格化・スタックをすると、基準の高さの意味が無くなる
+    const baseline =
+        stackEnabled || normalizationMode !== 'none'
+            ? undefined
+            : shownQuantity?.baseline;
+
     const layout = useMemo(
         () => ({
+            shapes:
+                baseline === undefined
+                    ? []
+                    : [
+                          {
+                              type: 'line',
+                              xref: 'paper',
+                              x0: 0,
+                              x1: 1,
+                              y0: baseline,
+                              y1: baseline,
+                              line: {
+                                  color: '#000000',
+                                  width: 1,
+                                  dash: 'dash',
+                              },
+                          },
+                      ],
             paper_bgcolor: '#ffffff',
             plot_bgcolor: '#ffffff',
             margin: { l: 80, r: 30, t: 30, b: 70 },
@@ -997,7 +1182,7 @@ export default function App() {
             hovermode: false,
             dragmode: 'zoom',
         }),
-        [xRange, yRange, xLabel, displayYLabel, stackEnabled],
+        [xRange, yRange, xLabel, displayYLabel, stackEnabled, baseline],
     );
 
     const config = useMemo(
@@ -1022,7 +1207,10 @@ export default function App() {
             const full = gd?._fullLayout;
             const { data, layout: exportLayout } = buildExportFigure(
                 // 図の凡例は、左パネルと同じ順に並べる
-                visibleIndices.map((i) => visibleTraces[i]),
+                [
+                    ...visibleIndices.map((i) => visibleTraces[i]),
+                    ...spreadTraces,
+                ],
                 layout,
                 {
                     xRange: full?.xaxis?.range ?? xRange,
@@ -1108,7 +1296,15 @@ export default function App() {
                 holder.remove();
             }
         },
-        [getPlotEl, visibleTraces, visibleIndices, layout, xRange, yRange],
+        [
+            getPlotEl,
+            visibleTraces,
+            spreadTraces,
+            visibleIndices,
+            layout,
+            xRange,
+            yRange,
+        ],
     );
 
     const selectHeader = useCallback((h) => {
@@ -1417,6 +1613,17 @@ export default function App() {
                         )}
                     </div>
                     <IconButton
+                        onClick={() => setShowCalculate((v) => !v)}
+                        disabled={visibleIndices.length === 0 && !showCalculate}
+                        title={
+                            showCalculate
+                                ? 'Hide calculations'
+                                : 'Calculate from spectra'
+                        }
+                    >
+                        <CalculateIcon />
+                    </IconButton>
+                    <IconButton
                         onClick={() => setShowMeasure((v) => !v)}
                         disabled={visibleIndices.length === 0 && !showMeasure}
                         title={
@@ -1665,30 +1872,7 @@ export default function App() {
                             className="group-add-btn"
                             title="Add new group"
                             onClick={() => {
-                                // 既存Groupの番号を解析し次番号を採用（数字のみ）
-                                const nums = groups
-                                    .map((gr) => Number(gr.id))
-                                    .filter((n) => Number.isFinite(n));
-                                const nextNum = nums.length
-                                    ? Math.max(...nums) + 1
-                                    : 1;
-                                const id = String(nextNum);
-                                const name = String(nextNum);
-                                setGroups((prev) => [...prev, { id, name }]);
-                                if (activeGroupId === null) {
-                                    // グループが無い間に読み込んだ分を、足したグループに入れる
-                                    const counters =
-                                        groupColorCountersRef.current;
-                                    counters[id] = counters[null] ?? 0;
-                                    setEntries((prev) =>
-                                        prev.map((en) =>
-                                            en.groupId === null
-                                                ? { ...en, groupId: id }
-                                                : en,
-                                        ),
-                                    );
-                                }
-                                setActiveGroupId(id);
+                                setActiveGroupId(addGroup());
                             }}
                         >
                             +
@@ -1755,6 +1939,13 @@ export default function App() {
                         </div>
                     </div>
 
+                    {showCalculate && (
+                        <CalculatePanel
+                            spectra={measuredSpectra}
+                            onCombine={combineSpectra}
+                            onMean={addMean}
+                        />
+                    )}
                     {stackEnabled && (
                         <StackPanel gap={stackGap} onGapChange={setStackGap} />
                     )}
@@ -1990,7 +2181,7 @@ export default function App() {
                         <div className="plot-wrap">
                             <Plot
                                 ref={plotRef}
-                                data={visibleTraces}
+                                data={plotData}
                                 layout={layout}
                                 config={config}
                                 onRelayout={onRelayout}
