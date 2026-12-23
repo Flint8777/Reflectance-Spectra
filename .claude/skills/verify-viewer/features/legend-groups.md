@@ -9,7 +9,8 @@
 - `legend-undo` — バナーの `Undo` で外した行を戻す（8 秒以内）
 - `legend-unload-all` — ツールバーの Unload All → 確認ダイアログ `Unload all spectra?` → `Unload`
 - `legend-color` — 色の箱をクリックすると次の色になる（ダブルクリックは OS の色選択。Gotchas）
-- `legend-group-toggle` — グループをクリックで、そのグループの表示を切り替え、新しく読むファイルの追加先にする
+- `legend-group-switch` — 別のグループをクリックで、そのグループを開き、新しく読むファイルの追加先にする（チェックは変わらない）
+- `legend-group-toggle` — 開いているグループをもう一度クリックで全部隠し、次のクリックで隠す前の選び方に戻す
 - `legend-group-menu` — グループを右クリックで `Group Menu`（`Target: Group N`・`Rename`・`Close Group`）
 
 ## How to get to it (user POV)
@@ -30,6 +31,8 @@ Preconditions:
 - **1 本外す。** `node $V state` で `legend` の並びを見てから `node $V click '.legend-scroll .legend-item .unload-btn' --nth 1`。`notice` が `Unloaded "<その行の名前>" (1 traces)`、`noticeAction` が `Undo`、凡例が 2 行
 - **戻す。** 8 秒以内に `node $V click .notice-action --text Undo`。凡例が 3 行に戻る
 - **全部外す。** `node $V click 'button[title="Unload All"]'`。`dialogs[0].title` が `Unload all spectra?`。`node $V click '.dialog-box .danger-btn' --text Unload` で凡例が空、`plot.traces` が 0 本
+- **グループを往復する。** 1 本のチェックを外してから `node $V click .group-item --nth 1` → `node $V click .group-item --nth 0`。`legend` の `checked` が往復の前と同じ
+- **グループを隠して戻す。** 続けて `node $V click .group-item --nth 0` で全部の `checked` が false、もう一度で往復の前と同じに戻る
 - **グループのメニュー。** `node $V click .group-item --text 2 --button right`。`node $V eval "document.querySelector('.context-menu')?.innerText"` に `Group Menu`・`Target: Group 2`・`Rename`・`Close Group`。`node $V key Escape` で閉じる
 - **証拠。** 各段で `state --out $E/legend-groups/NN-<段>.json` と `screenshot $E/legend-groups/NN-<段>.png`
 

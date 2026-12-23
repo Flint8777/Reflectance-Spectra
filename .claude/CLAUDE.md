@@ -22,6 +22,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/lib/fileLoaders.js` — 1 ファイル → トレース素データの変換（形式判定・OPUS の絞り込み・単位換算）
 - `src/lib/textParsers.js` — テキスト形式のパーサ（`parseDPT` / `parseWhitespaceSeparated` / `isRelabTabFile` / `extractRelabMeta` / `parseRelabTab`）
 - `src/components/icons.jsx` — `IconButton` と SVG アイコン
+- `src/lib/legendOrder.js` — 凡例の並び（`groupLegendFiles`）。左パネルとスタックの上下が同じ順を使う
+- `src/components/panels.jsx` — 左パネルに置く設定（`StackPanel`）。プロットを見ながら動かすものはダイアログにしない
 - `src/components/dialogs.jsx` — `ConfirmDialog` / `NoticeBanner` / 各種設定ダイアログ / `UpdateDialog` と `cleanIpcErrorMessage`
 - `src/hooks/useEntryField.js` — `entries` からフィールド別の並列配列を派生（参照安定）
 - `src/hooks/useUpdater.js` — アップデート関連のステート・起動 3 秒後の自動チェック・進捗/エラー購読・ダイアログ開閉
@@ -32,7 +34,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### App.jsx の状態モデル
 
-トレースは `entries` ステート 1 本で持つ（要素は `{ trace, file, visible, groupId }`）。**更新は必ず `setEntries` で 1 要素単位に行う**（以前の 4 本の並列配列を別々に更新する方式は、更新漏れで長さ・順序がずれる恐れがあったため廃止）。
+トレースは `entries` ステート 1 本で持つ（要素は `{ trace, file, visible, groupId }`。グループを隠している間だけ `shownBeforeHide` が付く）。**更新は必ず `setEntries` で 1 要素単位に行う**（以前の 4 本の並列配列を別々に更新する方式は、更新漏れで長さ・順序がずれる恐れがあったため廃止）。
 
 読み出し側は `useEntryField(entries, key)`（`src/hooks/useEntryField.js`）で派生させた並列配列を使う。中身が変わらなければ前回と同じ配列参照を返すので、表示切替で `traces` の参照が変わって規格化を再計算する、といったことは起きない：
 
@@ -47,7 +49,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 規格化・スタック・UI ステート:
 - `normalizationMode` — `'none' | 'wavelength' | 'max' | 'minmax'` + `normalizationMaxScope` (`'view' | 'all'`)
-- `stackEnabled` / `stackGap` — 各トレースを `scaleToUnit()` で [0,1] にスケール後、`rank * (1 + gap)` オフセット
+- `stackEnabled` / `stackGap` — 各トレースを `scaleToUnitInView()` で表示範囲の min/max に合わせて [0,1] にスケール後、凡例の下から数えた順に `rank * (1 + gap)` オフセット
 - `plotIsZoomed` — `plotly_relayout` を直接購読（react-plotly.js の onRelayout prop は稀に発火しない）
 - `confirmQueue` — 再利用可能な確認ダイアログの順番待ち（`requestConfirm()` で足す。先頭の `confirmState` だけを表示し、答えると次が出る）。`onDismiss` を渡すと Cancel 時に代替アクション実行
 - `notice` — NoticeBanner の状態。`{ type, message, id, actionLabel?, actionFn?, failedNames? }`、8 秒自動消去・Undo 対応。読めなかったファイルの通知は、前の分がまだ出ていれば名前を足す

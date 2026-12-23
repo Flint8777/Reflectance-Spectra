@@ -10,7 +10,6 @@ import {
     LabelSettingDialog,
     NormalizationDialog,
     NoticeBanner,
-    StackDialog,
     UpdateDialog,
 } from './components/dialogs.jsx';
 import {
@@ -30,16 +29,18 @@ import {
     UpdateIcon,
     ZoomResetIcon,
 } from './components/icons.jsx';
+import { StackPanel } from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
 import { useUpdater } from './hooks/useUpdater.js';
 import { isOpusExtension, loadFile } from './lib/fileLoaders.js';
+import { groupLegendFiles } from './lib/legendOrder.js';
 import {
     findYatX,
     normalizeAtX,
     normalizeByMaxInRange,
-    scaleToUnit,
     scaleToUnitInRange,
+    scaleToUnitInView,
 } from './lib/normalization.js';
 import {
     buildExportFigure,
@@ -81,11 +82,6 @@ export default function App() {
         { id: '2', name: 'Group 2' },
     ]);
     const [activeGroupId, setActiveGroupId] = useState('1');
-    // グループの表示状態トグル（Show/Hide）
-    const [groupToggleState, setGroupToggleState] = useState({
-        1: 'show',
-        2: 'show',
-    });
     const [groupContextMenu, setGroupContextMenu] = useState({
         visible: false,
         x: 0,
@@ -161,7 +157,6 @@ export default function App() {
     // スタック表示関連: 各スペクトルを単位高さにスケールして縦にオフセットする
     const [stackEnabled, setStackEnabled] = useState(false);
     const [stackGap, setStackGap] = useState(0);
-    const [showStackDialog, setShowStackDialog] = useState(false);
     const [showExportDialog, setShowExportDialog] = useState(false);
 
     // アップデート関連
@@ -526,6 +521,31 @@ export default function App() {
         );
     }, []);
 
+    // グループの全部を隠す / 戻す。隠す直前の選び方を entry に覚え、戻すときに使う。
+    // 手で全部外してあったなら戻す先が無いので、全部を表示する
+    const isGroupHidden = (groupId) => {
+        const members = entries.filter((e) => e.groupId === groupId);
+        return members.length > 0 && members.every((e) => !e.visible);
+    };
+    const toggleGroupHidden = (groupId) => {
+        const hidden = isGroupHidden(groupId);
+        const remembered = entries.some(
+            (e) => e.groupId === groupId && e.shownBeforeHide,
+        );
+        setEntries((prev) =>
+            prev.map((e) => {
+                if (e.groupId !== groupId) return e;
+                if (!hidden)
+                    return { ...e, visible: false, shownBeforeHide: e.visible };
+                const { shownBeforeHide, ...rest } = e;
+                return {
+                    ...rest,
+                    visible: remembered ? shownBeforeHide === true : true,
+                };
+            }),
+        );
+    };
+
     // 指定インデックス群を一括 unload（Undo 付き）。グループヘッダの × ボタン用
     const unloadIndices = useCallback(
         (indices, displayLabel) => {
@@ -597,22 +617,24 @@ export default function App() {
         setPlotIsZoomed(false);
     }, [getPlotEl]);
 
-    // 凡例のドラッグ＆ドロップ並び替え: entries を並べ替え、custom モードへ自動切替
-    const reorderLegendItem = useCallback((fromIdx, toIdx, position) => {
+    // 凡例のドラッグ＆ドロップ並び替え。画面に出ている順の中で 1 行だけ動かし、
+    // その順を今のグループの entries に書き戻して custom モードへ切り替える
+    const reorderLegendItem = (fromIdx, toIdx, position) => {
         if (fromIdx === toIdx) return;
-        const move = (arr) => {
-            const next = [...arr];
-            const item = next[fromIdx];
-            next.splice(fromIdx, 1);
-            let insertIdx = toIdx;
-            if (fromIdx < toIdx) insertIdx -= 1;
-            if (position === 'after') insertIdx += 1;
-            next.splice(insertIdx, 0, item);
+        const shown = legendFiles.flatMap((f) => f.members);
+        const order = shown.filter((i) => i !== fromIdx);
+        const at = order.indexOf(toIdx) + (position === 'after' ? 1 : 0);
+        order.splice(at, 0, fromIdx);
+        const slots = [...shown].sort((a, b) => a - b);
+        setEntries((prev) => {
+            const next = [...prev];
+            slots.forEach((slot, k) => {
+                next[slot] = prev[order[k]];
+            });
             return next;
-        };
-        setEntries((prev) => move(prev));
+        });
         setLegendSortKey('custom');
-    }, []);
+    };
 
     const applyInlineRange = useCallback(
         (axis) => {
@@ -761,15 +783,32 @@ export default function App() {
         xRange,
     ]);
 
-    // 現在のグループで表示中のインデックス一覧（挿入順）
-    const visibleIndices = useMemo(() => {
-        const out = [];
-        for (let i = 0; i < normalizedTraces.length; i++) {
-            if (visibility[i] !== false && traceGroupIds[i] === activeGroupId)
-                out.push(i);
-        }
-        return out;
-    }, [normalizedTraces, visibility, traceGroupIds, activeGroupId]);
+    const legendFiles = useMemo(
+        () =>
+            groupLegendFiles({
+                filesInfo,
+                traceGroupIds,
+                activeGroupId,
+                sortKey: legendSortKey,
+                sortOrder: legendSortOrder,
+            }),
+        [
+            filesInfo,
+            traceGroupIds,
+            activeGroupId,
+            legendSortKey,
+            legendSortOrder,
+        ],
+    );
+
+    // 現在のグループで表示中のインデックス一覧（凡例の上から下の順）
+    const visibleIndices = useMemo(
+        () =>
+            legendFiles
+                .flatMap((f) => f.members)
+                .filter((i) => visibility[i] !== false),
+        [legendFiles, visibility],
+    );
 
     // 現在のグループのみ表示 + スタック適用（単位高さにスケール後、順位 × offset を加算）
     const visibleTraces = useMemo(() => {
@@ -778,10 +817,9 @@ export default function App() {
                 visibility[i] !== false && traceGroupIds[i] === activeGroupId;
             if (!visible) return { ...t, visible: false };
             if (!stackEnabled) return { ...t, visible: true };
-            const rank = visibleIndices.indexOf(i);
-            if (rank < 0) return { ...t, visible: true };
-            const scaled = scaleToUnit(t.y);
-            // 各スペクトルを [0,1] にスケール。gap=0 なら上下の端が接する形 (step=1)。
+            const scaled = scaleToUnitInView(t.x, t.y, xRange);
+            // 凡例の一番上を、図でも一番上に置く。gap=0 なら上下の端が接する形 (step=1)。
+            const rank = visibleIndices.length - 1 - visibleIndices.indexOf(i);
             const off = rank * (1 + stackGap);
             const y = off === 0 ? scaled : scaled.map((v) => v + off);
             return { ...t, visible: true, y };
@@ -794,6 +832,7 @@ export default function App() {
         stackEnabled,
         stackGap,
         visibleIndices,
+        xRange,
     ]);
 
     // 現在の X 表示範囲における可視トレースの y min/max に合わせて Y 軸を自動調整
@@ -864,6 +903,8 @@ export default function App() {
     }, [cross, getPlotEl]);
 
     const displayYLabel = useMemo(() => {
+        // スタックは 1 本ずつ高さをそろえ直すので、規格化の違いは残らない
+        if (stackEnabled) return `${yLabel} [Stacked]`;
         let base = yLabel;
         if (normalizationMode === 'wavelength')
             base = `${yLabel} (Normalized @ ${normalizationWavelength})`;
@@ -878,7 +919,6 @@ export default function App() {
                     ? `${yLabel} (Min-Max in view)`
                     : `${yLabel} (Min-Max [0, 1])`;
         }
-        if (stackEnabled) base = `${base} [Stacked]`;
         return base;
     }, [
         yLabel,
@@ -923,6 +963,8 @@ export default function App() {
             doubleClick: 'reset',
             editable: false,
             staticPlot: false,
+            // 未発表のデータを扱うので、Plotly Cloud へ送るボタンは出さない
+            showSendToCloud: false,
         }),
         [],
     );
@@ -1301,16 +1343,13 @@ export default function App() {
                     >
                         <IconButton
                             onClick={() => {
-                                if (!stackEnabled) {
-                                    setStackEnabled(true);
-                                    setStackGap(0);
-                                    setYRange(null);
-                                }
-                                setShowStackDialog(true);
+                                setStackEnabled(!stackEnabled);
+                                setStackGap(0);
+                                setYRange(null);
                             }}
                             title={
                                 stackEnabled
-                                    ? 'Stacking active'
+                                    ? 'Turn off stacking'
                                     : 'Stack display'
                             }
                         >
@@ -1486,31 +1525,14 @@ export default function App() {
                             // biome-ignore lint/a11y/noStaticElementInteractions: 同上
                             <div
                                 key={g.id}
-                                className={`group-item ${g.id === activeGroupId ? 'active' : ''} ${groupToggleState[g.id] === 'hide' ? 'hide' : 'show'}`}
+                                className={`group-item ${g.id === activeGroupId ? 'active' : ''} ${isGroupHidden(g.id) ? 'hide' : 'show'}`}
                                 title={
-                                    'Right-click: menu\nDrop a spectrum here to move (Ctrl+drop to copy)'
+                                    'Click: switch to this group (again: hide / show all)\nRight-click: menu\nDrop a spectrum here to move (Ctrl+drop to copy)'
                                 }
                                 onClick={() => {
-                                    setActiveGroupId(g.id);
-                                    setGroupToggleState((prev) => {
-                                        const nextState =
-                                            prev[g.id] === 'show'
-                                                ? 'hide'
-                                                : 'show';
-                                        setEntries((ePrev) =>
-                                            ePrev.map((en, i) =>
-                                                traceGroupIds[i] === g.id
-                                                    ? {
-                                                          ...en,
-                                                          visible:
-                                                              nextState ===
-                                                              'show',
-                                                      }
-                                                    : en,
-                                            ),
-                                        );
-                                        return { ...prev, [g.id]: nextState };
-                                    });
+                                    if (g.id === activeGroupId)
+                                        toggleGroupHidden(g.id);
+                                    else setActiveGroupId(g.id);
                                 }}
                                 onContextMenu={(e) => {
                                     e.preventDefault();
@@ -1615,10 +1637,6 @@ export default function App() {
                                     );
                                 }
                                 setActiveGroupId(id);
-                                setGroupToggleState((prev) => ({
-                                    ...prev,
-                                    [id]: 'show',
-                                }));
                             }}
                         >
                             +
@@ -1685,59 +1703,14 @@ export default function App() {
                         </div>
                     </div>
 
+                    {stackEnabled && (
+                        <StackPanel gap={stackGap} onGapChange={setStackGap} />
+                    )}
                     <div className="legend-scroll">
                         {(() => {
-                            const items = traces
-                                .map((trace, idx) => ({ trace, idx }))
-                                .filter(
-                                    ({ idx }) =>
-                                        traceGroupIds[idx] === activeGroupId,
-                                );
-                            const compare = (a, b) => {
-                                const nameA = (
-                                    filesInfo[a.idx] || ''
-                                ).toLowerCase();
-                                const nameB = (
-                                    filesInfo[b.idx] || ''
-                                ).toLowerCase();
-                                if (legendSortKey === 'ext') {
-                                    const extA = nameA.split('.').pop();
-                                    const extB = nameB.split('.').pop();
-                                    if (extA < extB)
-                                        return legendSortOrder === 'asc'
-                                            ? -1
-                                            : 1;
-                                    if (extA > extB)
-                                        return legendSortOrder === 'asc'
-                                            ? 1
-                                            : -1;
-                                    // tie-breaker by filename
-                                }
-                                if (nameA < nameB)
-                                    return legendSortOrder === 'asc' ? -1 : 1;
-                                if (nameA > nameB)
-                                    return legendSortOrder === 'asc' ? 1 : -1;
-                                return 0;
-                            };
-                            if (legendSortKey !== 'custom') items.sort(compare);
-                            // ファイル名で隣接同名を集約してグループ化（>1 の時のみ親行を立てる）
-                            const groups = [];
-                            const fnameToGroupIdx = new Map();
-                            for (const it of items) {
-                                const fname = filesInfo[it.idx] || '';
-                                let gi = fnameToGroupIdx.get(fname);
-                                if (gi === undefined) {
-                                    gi = groups.length;
-                                    fnameToGroupIdx.set(fname, gi);
-                                    groups.push({ fname, members: [] });
-                                }
-                                groups[gi].members.push(it);
-                            }
                             // 単発 item のレンダラ（既存挙動を維持）
-                            const renderItem = (
-                                { trace, idx },
-                                indented = false,
-                            ) => {
+                            const renderItem = (idx, indented = false) => {
+                                const trace = traces[idx];
                                 const isDragOver =
                                     dragOverLegend &&
                                     dragOverLegend.idx === idx;
@@ -1863,9 +1836,7 @@ export default function App() {
                             };
                             // ファイル単位のグループヘッダ
                             const renderGroupHeader = (group, expanded) => {
-                                const memberIndices = group.members.map(
-                                    (m) => m.idx,
-                                );
+                                const memberIndices = group.members;
                                 const visCount = memberIndices.filter(
                                     (i) => visibility[i] !== false,
                                 ).length;
@@ -1943,7 +1914,7 @@ export default function App() {
                             };
                             // レンダ: グループ size===1 は flat、>1 は親行 +（展開時）子行
                             const rows = [];
-                            for (const g of groups) {
+                            for (const g of legendFiles) {
                                 if (g.members.length === 1) {
                                     rows.push(renderItem(g.members[0], false));
                                 } else {
@@ -2043,18 +2014,6 @@ export default function App() {
                 <ExportDialog
                     onExport={exportFigure}
                     onClose={() => setShowExportDialog(false)}
-                />
-            )}
-            {showStackDialog && (
-                <StackDialog
-                    gap={stackGap}
-                    onGapChange={setStackGap}
-                    onDisable={() => {
-                        setStackEnabled(false);
-                        setShowStackDialog(false);
-                        setYRange(null);
-                    }}
-                    onClose={() => setShowStackDialog(false)}
                 />
             )}
             {showNormalizationDialog && (
@@ -2325,11 +2284,6 @@ export default function App() {
                                                 );
                                             }
                                             return remaining;
-                                        });
-                                        setGroupToggleState((prev) => {
-                                            const { [id]: _omit, ...rest } =
-                                                prev;
-                                            return rest;
                                         });
                                     },
                                 });

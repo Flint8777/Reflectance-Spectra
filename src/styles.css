@@ -215,6 +215,33 @@ body,
     color: #ff3b3b;
 }
 
+/* 左パネルの中の設定（プロットを隠さない） */
+.side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #eee;
+    font-size: 12px;
+    color: #444;
+}
+
+.side-panel-title {
+    font-weight: 600;
+}
+
+.stack-gap-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #666;
+}
+
+.stack-gap-row input {
+    flex: 1;
+    min-width: 0;
+}
+
 .legend-scroll {
     flex: 1;
     overflow-y: auto;
