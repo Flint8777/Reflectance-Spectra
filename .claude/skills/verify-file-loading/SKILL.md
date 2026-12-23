@@ -33,15 +33,15 @@ node .claude/skills/verify-file-loading/run.mjs
 
 次を変えたら走らせる。
 
-- `src/App.jsx`: `classifyAndAddFiles`、`parseAndAddFiles`（中の `commit` を含む）、`handleInitialPreset`、`onDrop`、`BulkUnitDialog` の `onApply`、`ConfirmDialog` の `onConfirm` / `onCancel`、state の `confirmState`・`unitQueryFiles`・`unitSelections`・`immediateReflectanceFiles`・`notice`・`entries`
+- `src/App.jsx`: `classifyAndAddFiles`、`parseAndAddFiles`（中の `commit` を含む）、`handleInitialPreset`、`onDrop`、`BulkUnitDialog` の `onApply`、`ConfirmDialog` の `onConfirm` / `onCancel`、state の `confirmQueue`・`unitQueryFiles`・`unitSelections`・`immediateReflectanceFiles`・`notice`・`entries`
 - `src/components/dialogs.jsx`: `BulkUnitDialog`、`ConfirmDialog`、`NoticeBanner`
 - `src/lib/fileLoaders.js`: `loadFile`、`loadTextFile`（CSV と DPT の道）
 - `src/hooks/useEntryField.js`
 
-最後に照合したコミット: `bad9589`。それ以降に対象が変わったかは次で見る。
+最後に照合したコミット: `5f6fa94`。それ以降に対象が変わったかは次で見る。
 
 ```bash
-git diff --stat bad9589..HEAD -- src/App.jsx src/components/dialogs.jsx src/lib/fileLoaders.js src/hooks/useEntryField.js
+git diff --stat 5f6fa94..HEAD -- src/App.jsx src/components/dialogs.jsx src/lib/fileLoaders.js src/hooks/useEntryField.js
 ```
 
 差分があれば、下の「仕組み」と「範囲」が今のコードに合うかを読んで確かめ、走らせる。合っていると確かめたときだけ、上のコミットを進める。
@@ -74,13 +74,9 @@ git diff --stat bad9589..HEAD -- src/App.jsx src/components/dialogs.jsx src/lib/
 
 ## 記録してある不具合
 
-`known-findings.json` に 3 件ある（2026-12-23 に見つけ、まだ直していない）。どれも後から来たものが前のものを置き換え、前のファイルが消える。
+今は無い（`known-findings.json` は `{}`）。2026-12-23 に見つけた 3 件（確認ダイアログ・単位ダイアログ・エラー通知が、後から来たもので置き換わる）は `5f6fa94` で直した。
 
-- `convert-dialog-replaced`: Wavenumber ヘッダーの CSV を 2 つ開くと、確認ダイアログが 2 つ目の分で置き換わり、1 つ目が消える。`parseAndAddFiles` の `setConfirmState`
-- `unit-dialog-replaced`: 単位ダイアログが出ている間に別の CSV を開くと、先に開いた分が読まれない。`classifyAndAddFiles` の `setUnitQueryFiles`・`setImmediateReflectanceFiles`
-- `error-notice-replaced`: 読めないファイルが 2 つあると、通知に残るのは後の 1 つだけになる。`parseAndAddFiles` の `setNotice`
-
-直したら `NO LONGER FAILS` が出るので、`known-findings.json` とこの節から消す。新しい不具合をここに足すのは、直さないと本人が決めたときだけ。
+足すのは、直さないと本人が決めたときだけ。`known-findings.json` に「原因の名前: 説明」を書き、この節にも手順を残す。直したら `NO LONGER FAILS` が出るので、両方から消す。
 
 ## 意図して動きを変えたとき
 
