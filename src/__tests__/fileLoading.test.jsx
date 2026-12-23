@@ -528,9 +528,13 @@ describe('規格化と表示範囲', () => {
             'yaxis.range[1]': 0.6,
         });
         expect(axes().xaxis.range).toEqual([1.5, 2.5]);
+        const fields = () =>
+            screen.getAllByPlaceholderText(/^M(in|ax)$/).map((el) => el.value);
+        expect(fields()).toEqual(['1.5', '2.5', '0.3', '0.6']);
         await relayout({ 'xaxis.autorange': true, 'yaxis.autorange': true });
         expect(axes().xaxis.range).toBeUndefined();
         expect(axes().yaxis.range).toBeUndefined();
+        expect(fields()).toEqual(['', '', '', '']);
     });
 
     it.each([/^Min-Max/, /^Normalize by max/])(

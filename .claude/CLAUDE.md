@@ -140,9 +140,9 @@ Vitest + jsdom を使用。`src/__tests__/setup.js` で以下をモック：
 - `HTMLCanvasElement.getContext`
 - `URL.createObjectURL`
 
-Plotly モックは描画に渡された最新の `{ data, layout }` を `globalThis.__plotProps` に残すので、結合テスト（`fileLoading.test.jsx`）はそこからトレースの中身・並び・`visible` を検証する。内部配列の並びはファイル名の**降順**、色はファイル名の昇順に割り当てる点に注意
+Plotly モックは描画に渡された最新の `{ data, layout, onRelayout }` を `globalThis.__plotProps` に残すので、結合テスト（`fileLoading.test.jsx`）はそこからトレースの中身・並び・`visible` を検証する。内部配列の並びはファイル名の**降順**、色はファイル名の昇順に割り当てる点に注意
 
-**バイナリパーサのテスト** (`opusParser.test.js`): 実 OPUS ファイル fixture は使わず、`buildOpusFile([{type, bytes}])` ヘルパーで `DataView` 経由の合成バイト列を構築する。`buildParamBlock` / `buildDataBlock` / `buildSeriesBlock` で各種ブロックを最小構成で生成し、エッジケース（WN/MI 重複、Compact、Series）を網羅。実機検証は `scripts/verify-opus.mjs` / `compare-dpt.mjs` で別途行う（コミット対象外の調査用スクリプト）
+**バイナリパーサのテスト** (`opusParser.test.js`): 実 OPUS ファイル fixture は使わず、`src/__tests__/opusFixture.js` の `buildOpusFile([{type, bytes}])` ヘルパーで `DataView` 経由の合成バイト列を構築する。`buildParamBlock` / `buildDataBlock` / `buildSeriesBlock` で各種ブロックを最小構成で生成し、エッジケース（WN/MI 重複、Compact、Series）を網羅。実機検証は `scripts/verify-opus.mjs` / `compare-dpt.mjs` で別途行う（コミット対象外の調査用スクリプト）
 
 ### UX 規約
 
