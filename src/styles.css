@@ -253,6 +253,41 @@ body,
     min-width: 0;
 }
 
+.reference-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.reference-row select,
+.reference-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.reference-name {
+    padding: 4px 8px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background: white;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.reference-name:hover {
+    background: #e3f2fd;
+}
+
+.reference-delete {
+    display: flex;
+    padding: 2px;
+    border: none;
+    background: transparent;
+    color: #c00;
+    cursor: pointer;
+}
+
 .calculate-buttons {
     display: flex;
     flex-wrap: wrap;

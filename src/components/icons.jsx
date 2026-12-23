@@ -72,6 +72,23 @@ export function CalculateIcon() {
     );
 }
 
+export function ReferenceIcon() {
+    return (
+        <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+        >
+            <path d="M6 3h12v18l-6-4-6 4z" />
+        </svg>
+    );
+}
+
 export function CopyIcon() {
     return (
         <svg

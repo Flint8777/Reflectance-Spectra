@@ -25,6 +25,7 @@ import {
     LabelIcon,
     NameIcon,
     NormalizeIcon,
+    ReferenceIcon,
     StackIcon,
     TableIcon,
     UnloadIcon,
@@ -36,6 +37,7 @@ import {
     CalculatePanel,
     EditableName,
     GroupRename,
+    ReferencePanel,
     StackPanel,
 } from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
@@ -197,6 +199,7 @@ export default function App() {
     const [showExportDialog, setShowExportDialog] = useState(false);
     const [showMeasure, setShowMeasure] = useState(false);
     const [showCalculate, setShowCalculate] = useState(false);
+    const [showReferences, setShowReferences] = useState(false);
     // 値の表が使った連続体の線（読み込んだ値の高さ）: { key: トレースの番号, line: { x, y } }
     const [continua, setContinua] = useState([]);
 
@@ -718,8 +721,16 @@ export default function App() {
         return file;
     };
 
-    // items は { name, color, x, y, meta }
-    const addDerived = (items, groupId) => {
+    // グループの色の順番を 1 つ進めて、次の色を返す
+    const takeColor = (groupId) => {
+        const counters = groupColorCountersRef.current;
+        const used = counters[groupId] ?? 0;
+        counters[groupId] = used + 1;
+        return palette[used % palette.length];
+    };
+
+    // ファイルから読んだのではないスペクトルを足す。items は { name, color, x, y, meta }
+    const addSpectra = (items, groupId) => {
         const taken = new Set(filesInfo);
         const added = items.map(({ name, color, x, y, meta }) => {
             const file = uniqueFileName(name, taken);
@@ -762,7 +773,7 @@ export default function App() {
         if (!made.length) return;
         const groupId =
             groups.find((g) => g.name === group)?.id ?? addGroup(group);
-        addDerived(made, groupId);
+        addSpectra(made, groupId);
         setActiveGroupId(groupId);
         setYRange(null);
     };
@@ -773,15 +784,12 @@ export default function App() {
             noOverlap(spectra.map((s) => s.name));
             return;
         }
-        const counters = groupColorCountersRef.current;
-        const used = counters[activeGroupId] ?? 0;
-        counters[activeGroupId] = used + 1;
-        const kinds = new Set(spectra.map((s) => traces[s.key].meta?.quantity));
-        addDerived(
+        const kinds = new Set(spectra.map((s) => s.meta?.quantity));
+        addSpectra(
             [
                 {
                     name: `Mean of ${spectra.length}`,
-                    color: palette[used % palette.length],
+                    color: takeColor(activeGroupId),
                     x: result.x,
                     y: result.y,
                     meta: {
@@ -793,6 +801,21 @@ export default function App() {
             activeGroupId,
         );
     };
+
+    const addReference = ({ name, x, y, meta }) =>
+        addSpectra(
+            [{ name, x, y, meta, color: takeColor(activeGroupId) }],
+            activeGroupId,
+        );
+    const reportReferenceError = useCallback(
+        (err) =>
+            setNotice({
+                type: 'error',
+                message: `Reference spectra: ${err.message}`,
+                id: Date.now(),
+            }),
+        [],
+    );
 
     const applyInlineRange = useCallback(
         (axis) => {
@@ -977,7 +1000,7 @@ export default function App() {
                 color: traces[i].line?.color,
                 x: traces[i].x,
                 y: traces[i].y,
-                isMean: !!traces[i].meta?.sd,
+                meta: traces[i].meta,
             })),
         [visibleIndices, traces, filesInfo],
     );
@@ -1651,6 +1674,17 @@ export default function App() {
                         )}
                     </div>
                     <IconButton
+                        onClick={() => setShowReferences((v) => !v)}
+                        disabled={!presetSelected}
+                        title={
+                            showReferences
+                                ? 'Hide reference spectra'
+                                : 'Reference spectra'
+                        }
+                    >
+                        <ReferenceIcon />
+                    </IconButton>
+                    <IconButton
                         onClick={() => setShowCalculate((v) => !v)}
                         disabled={visibleIndices.length === 0 && !showCalculate}
                         title={
@@ -1977,6 +2011,15 @@ export default function App() {
                         </div>
                     </div>
 
+                    {showReferences && (
+                        <ReferencePanel
+                            spectra={measuredSpectra}
+                            preset={presetSelected}
+                            onAdd={addReference}
+                            onConfirm={requestConfirm}
+                            onError={reportReferenceError}
+                        />
+                    )}
                     {showCalculate && (
                         <CalculatePanel
                             spectra={measuredSpectra}
