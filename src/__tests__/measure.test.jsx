@@ -63,11 +63,19 @@ describe('toTsv', () => {
         expect(
             toTsv(
                 [{ label: '1' }],
-                [row('=1+1'), row(' @x'), row('a=b.dpt')],
+                [
+                    row('=1+1'),
+                    row('"=1+1"'),
+                    row('＝1+1'),
+                    row(' @x'),
+                    row('a=b.dpt'),
+                ],
             ).split('\n'),
         ).toEqual([
             'Spectrum\t1',
             "'=1+1\t-0.5",
+            `'"=1+1"\t-0.5`,
+            "'＝1+1\t-0.5",
             "' @x\t-0.5",
             'a=b.dpt\t-0.5',
         ]);

@@ -73,7 +73,7 @@ export function formatValue(v) {
 // ファイル名が = などで始まると、表計算が式として動かしてしまう
 const textCell = (s) => {
     const t = s.replace(/[\t\r\n]+/g, ' ');
-    return /^\s*[=+\-@]/.test(t) ? `'${t}` : t;
+    return /^[\s"]*[=+\-@＝＋－＠]/.test(t) ? `'${t}` : t;
 };
 
 // 表計算に貼れるタブ区切り。画面より 2 桁多く出す
