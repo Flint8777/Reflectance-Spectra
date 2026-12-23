@@ -47,6 +47,86 @@ describe('loadTextFile', () => {
         ).toEqual([1000, 2000]);
     });
 
+    it('CSV: 列名が整数でも 1 列目を x、2 列目を y にする', () => {
+        const r = loadTextFile(
+            'Wavelength,12,3\n1.0,0.5,0.7\n1.1,0.51,0.71\n',
+            'a.csv',
+            reflectance,
+        );
+        expect(r.items[0].x).toEqual([1.0, 1.1]);
+        expect(r.items[0].y).toEqual([0.5, 0.51]);
+        expect(r.items[0].header).toEqual({
+            xLabel: 'Wavelength',
+            yLabel: '12',
+        });
+    });
+
+    it('CSV: 前書きに 1 列だけの行があっても 2 列目を y にする', () => {
+        const r = loadTextFile(
+            'Sample,Olivine\nBaseline corrected\nWavelength,Reflectance\n350,0.1\n360,0.2\n',
+            'a.csv',
+            reflectance,
+        );
+        expect(r.items[0].x).toEqual([350, 360]);
+        expect(r.items[0].y).toEqual([0.1, 0.2]);
+    });
+
+    it('CSV: 空欄と Excel の末尾の空行を 0 として読まない', () => {
+        const r = loadTextFile(
+            'Wavelength,Reflectance\n1.0,0.5\n1.1,\n1.2, \n1.3,0.52\n,\n,\n',
+            'a.csv',
+            reflectance,
+        );
+        expect(r.items[0].x).toEqual([1.0, 1.3]);
+        expect(r.items[0].y).toEqual([0.5, 0.52]);
+    });
+
+    it('CSV: ヘッダーが無く 1 行目の y が空欄でも、1 行目をヘッダーとみなさない', () => {
+        const r = loadTextFile('1.0,\n1.1,0.5\n', 'a.csv', reflectance);
+        expect(r.items[0].header).toBeNull();
+        expect(r.items[0].x).toEqual([1.1]);
+    });
+
+    it('DPT: 空欄の y を次の列の値で埋めない', () => {
+        const r = loadTextFile(
+            '1.0,0.2\n1.1,,0.9\n1.2,0.3\n',
+            'a.dpt',
+            reflectance,
+        );
+        expect(r.items[0].x).toEqual([1.0, 1.2]);
+        expect(r.items[0].y).toEqual([0.2, 0.3]);
+    });
+
+    it('ASC: 反射スペクトルで nm を選んだときだけ μm に換算する', () => {
+        const text = '300 0.1\n305 0.2\n';
+        expect(
+            loadTextFile(text, 'a.asc', { ...reflectance, unitOverride: 'nm' })
+                .items[0].x,
+        ).toEqual([0.3, 0.305]);
+        expect(
+            loadTextFile(text, 'a.asc', {
+                presetSelected: 'spacing-intensity',
+                unitOverride: 'nm',
+            }).items[0].x,
+        ).toEqual([300, 305]);
+    });
+
+    it('CSV 以外の軸ラベル候補も { xLabel, yLabel } で返す', () => {
+        const header = (text, name) =>
+            loadTextFile(text, name, { presetSelected: 'auto' }).items[0]
+                .header;
+        const wavelength = {
+            xLabel: 'Wavelength (μm)',
+            yLabel: 'Reflectance',
+        };
+        expect(header('1.0,0.2\n', 'a.dpt')).toEqual(wavelength);
+        expect(header('2\n500 0.1\n600 0.2\n', 'a.tab')).toEqual(wavelength);
+        expect(header('10 100\n', 'a.asc')).toEqual({
+            xLabel: '2θ (°)',
+            yLabel: 'Intensity',
+        });
+    });
+
     it('DPT: プリセットの軸ラベルを返し、空なら何も返さない', () => {
         const r = loadTextFile('1.0,0.2\n1.5,0.3\n', 'a.dpt', reflectance);
         expect(r.items[0].x).toEqual([1.0, 1.5]);
@@ -69,6 +149,22 @@ describe('loadTextFile', () => {
         expect(r.items[0].x).toEqual([0.5, 0.6]);
         expect(r.items[0].y).toEqual([0.1, 0.2]);
         expect(r.labels).toBe(PRESET_LABELS['wavelength-reflectance']);
+    });
+
+    it('TAB: 小数点の前の 0 が無い値と指数表記を読む', () => {
+        const dot = loadTextFile(
+            '  2\n 300.00 .865344 .016770\n 305.00 .871120 .015310\n',
+            'a.tab',
+            reflectance,
+        );
+        expect(dot.items[0].x).toEqual([0.3, 0.305]);
+        expect(dot.items[0].y).toEqual([0.865344, 0.87112]);
+        const exp = loadTextFile(
+            '  2\n 350.0 0.31466 0.51E+03\n 360.0 0.32044 0.50E+03\n',
+            'b.tab',
+            reflectance,
+        );
+        expect(exp.items[0].y).toEqual([0.31466, 0.32044]);
     });
 
     it('XML: RELAB のメタを返し、トレースは作らない。その .tab はメタで読む', () => {
@@ -110,11 +206,40 @@ describe('loadTextFile', () => {
         expect(r.labels).toBe(PRESET_LABELS['time-temperature']);
     });
 
-    it('その他の拡張子は空白区切り 2 列として読み、空でもトレースを返す', () => {
+    it('InfraWin の温度ログ: 温度の空欄を 0 として読まない', () => {
+        const text = [
+            'header',
+            'This document contains measurement data of the following devices:',
+            'No.\tDate\tSec. since 00:00\tTemperature',
+            'unit row',
+            '1\td\t100\t900',
+            '2\td\t101\t',
+            '3\td\t102\t905',
+        ].join('\n');
+        const r = loadTextFile(text, 't.txt', {
+            presetSelected: 'time-temperature',
+        });
+        expect(r.items[0].x).toEqual([0, 2]);
+        expect(r.items[0].y).toEqual([900, 905]);
+    });
+
+    it('1 点も読めなければ、どの形式でもトレースを返さない', () => {
+        const empty = { items: [] };
+        const load = (text, name) => loadTextFile(text, name, reflectance);
+        expect(load('', 'a.txt')).toEqual(empty);
+        expect(load('1.0,0.5\n1.1,0.51\n', 'comma.txt')).toEqual(empty);
+        expect(load(' title\n 4.3e-002\n 3.9e-002\n', 'one.txt')).toEqual(
+            empty,
+        );
+        expect(load('Wavelength,Reflectance\n', 'a.csv')).toEqual(empty);
+        expect(load('um\ta\tb\n2.5\t0.1\t0.2\n', 'a.tab')).toEqual(empty);
+        expect(load('10 1\n\u0000\u0001 2 3\n', 'bin.txt')).toEqual(empty);
+    });
+
+    it('その他の拡張子は空白区切り 2 列として読む', () => {
         expect(
             loadTextFile('1 2\n3 4\n', 'a.txt', reflectance).items[0],
         ).toMatchObject({ x: [1, 3], y: [2, 4], header: null });
-        expect(loadTextFile('', 'b.txt', reflectance).items).toHaveLength(1);
     });
 });
 
@@ -141,6 +266,21 @@ describe('selectOpusSpectra', () => {
             expect.closeTo(0.1, 6),
             expect.closeTo(0.2, 6),
         ]);
+    });
+
+    it('Auto でも重複をまとめ、cm⁻¹ を μm に換算する', () => {
+        const both = selectOpusSpectra(
+            [sp('r', 'WN'), sp('r', 'MI'), sp('t', 'PNT')],
+            'a.0',
+            'auto',
+        );
+        expect(both.map((o) => o.x)).toEqual([[2, 1]]);
+        expect(both[0].header).toEqual({
+            xLabel: 'Wavelength (μm)',
+            yLabel: 'Reflectance',
+        });
+        const wn = selectOpusSpectra([sp('r', 'WN')], 'a.0', 'auto');
+        expect(wn[0].x).toEqual([2, 1]);
     });
 
     it('WN しか無ければ μm に換算する', () => {
@@ -177,6 +317,8 @@ describe('loadFile', () => {
         expect(isOpusExtension('0001')).toBe(true);
         expect(isOpusExtension('opus')).toBe(true);
         expect(isOpusExtension('csv')).toBe(false);
+        // 重複ダウンロードで名前が変わったもの（a.0 (1)）
+        expect(isOpusExtension('0 (1)')).toBe(true);
     });
 
     it('マジックバイトの無い OPUS 拡張子のファイルは空の結果になる', async () => {

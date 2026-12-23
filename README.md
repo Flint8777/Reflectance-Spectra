@@ -119,7 +119,7 @@ Wavelength,Reflectance
 
 #### RELAB PDS4（TAB + XML）
 
-XML ラベルファイルと TAB データファイルのペア。XML を先に読み込んでから TAB を読み込むと自動認識。波長はアプリ内で nm → μm に自動変換。
+XML ラベルファイルと TAB データファイルのペア。XML と TAB を一緒に開くか、XML を先に開くと自動認識。波長はアプリ内で nm → μm に自動変換。
 
 #### ASC（XRD データ）
 

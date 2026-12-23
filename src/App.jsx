@@ -33,7 +33,7 @@ import {
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
 import { useUpdater } from './hooks/useUpdater.js';
-import { loadFile } from './lib/fileLoaders.js';
+import { isOpusExtension, loadFile } from './lib/fileLoaders.js';
 import {
     findYatX,
     normalizeAtX,
@@ -60,6 +60,11 @@ const withTraceColor = (entry, color) => ({
     ...entry,
     trace: { ...entry.trace, line: { ...entry.trace.line, color } },
 });
+
+const notNormalizedMessage = (names, wavelength) =>
+    names.length === 1
+        ? `1 spectrum was not normalized because x = ${wavelength} is outside its data range: ${names[0]}`
+        : `${names.length} spectra were not normalized because x = ${wavelength} is outside their data range: ${names.join(', ')}`;
 
 export default function App() {
     // トレースと、それに対応するファイル名・表示・所属グループを 1 要素にまとめて持つ。
@@ -140,8 +145,15 @@ export default function App() {
     const [showNormalizationDialog, setShowNormalizationDialog] =
         useState(false);
 
-    // 確認ダイアログ（Unload All / Close Group 共通）
-    const [confirmState, setConfirmState] = useState(null);
+    // 確認ダイアログ（波数の換算 / Unload All / Close Group 共通）。
+    // 答える前に次の確認が来ても前の分を捨てないよう、順番待ちにして先頭だけを出す
+    const [confirmQueue, setConfirmQueue] = useState([]);
+    const confirmState = confirmQueue[0] ?? null;
+    const requestConfirm = useCallback(
+        (request) => setConfirmQueue((prev) => [...prev, request]),
+        [],
+    );
+    const closeConfirm = () => setConfirmQueue((prev) => prev.slice(1));
 
     // 通知バナー: { type: 'warning'|'error'|'info', message: string, id: number } | null
     const [notice, setNotice] = useState(null);
@@ -180,15 +192,27 @@ export default function App() {
                 Number(ev['xaxis.range[0]']),
                 Number(ev['xaxis.range[1]']),
             ]);
+        // ダブルクリックなどで自動に戻ったら、範囲の指定も消す。残すと画面と食い違ったまま
+        // 規格化・Auto-fit Y・次の描画に使われる
+        else if (ev['xaxis.autorange']) setXRange(null);
         if (haveY)
             setYRange([
                 Number(ev['yaxis.range[0]']),
                 Number(ev['yaxis.range[1]']),
             ]);
+        else if (ev['yaxis.autorange']) setYRange(null);
     }, []);
 
+    // 全部外したら、答え済みのヘッダーも忘れる。残すと、同じ種類のファイルを開き直したときに
+    // 軸ラベルが直前のデータのまま変わらない
+    const hasEntries = entries.length > 0;
+    React.useEffect(() => {
+        if (!hasEntries) setSeenHeaders([]);
+    }, [hasEntries]);
+
+    // units は files と同じ並びの単位（'nm' | 'um'）。聞いていないファイルは undefined
     const parseAndAddFiles = useCallback(
-        (files, unitOverride = null) => {
+        (files, units = []) => {
             if (!files?.length) return;
             const newTraces = [];
             const newInfos = [];
@@ -198,19 +222,25 @@ export default function App() {
 
             // 形式ごとの読み込みは lib/fileLoaders.js。ここでは結果を集めて副作用だけを反映する。
             // 読み込み完了は非同期順なのでここでは色を割り当てず、後でファイル名昇順に確定する
-            const tasks = files.map(async (file) => {
+            // .tab は .xml のメタで読むので、一緒に開かれた .xml を先に読み終える
+            const isXml = (file) => /\.xml$/i.test(file.name);
+            const newMeta = {};
+            const metaLoaded = Promise.all(
+                files.filter(isXml).map(async (file) => {
+                    const { relabMeta: meta } = await loadFile(file, {
+                        presetSelected,
+                    });
+                    if (meta) newMeta[meta.tabFileName.toLowerCase()] = meta;
+                }),
+            ).then(() => setRelabMeta((prev) => ({ ...prev, ...newMeta })));
+            const tasks = files.map(async (file, fileIdx) => {
+                if (isXml(file)) return metaLoaded;
+                if (/\.tab$/i.test(file.name)) await metaLoaded;
                 const result = await loadFile(file, {
                     presetSelected,
-                    unitOverride,
-                    relabMeta,
+                    unitOverride: units[fileIdx] ?? null,
+                    relabMeta: { ...relabMeta, ...newMeta },
                 });
-                if (result.relabMeta) {
-                    const meta = result.relabMeta;
-                    setRelabMeta((prev) => ({
-                        ...prev,
-                        [meta.tabFileName.toLowerCase()]: meta,
-                    }));
-                }
                 for (const item of result.items) {
                     newTraces.push({
                         x: item.x,
@@ -356,15 +386,46 @@ export default function App() {
                             return !addedNames.has(f.name);
                         })
                         .map((f) => f.name);
-                    if (failedNames.length > 0) {
-                        const msg =
-                            failedNames.length === 1
-                                ? `Failed to parse: ${failedNames[0]}`
-                                : `Failed to parse ${failedNames.length} files: ${failedNames.join(', ')}`;
-                        setNotice({
-                            type: 'error',
-                            message: msg,
-                            id: Date.now(),
+                    // 規格化中に足したスペクトルが規格化できないと、元の値のまま並んでしまう
+                    const skippedNames =
+                        normalizationMode === 'wavelength'
+                            ? sortedInfos.filter(
+                                  (_, i) =>
+                                      sortedVisibility[i] &&
+                                      !normalizeAtX(
+                                          finalTraces[i].x,
+                                          finalTraces[i].y,
+                                          normalizationWavelength,
+                                      ),
+                              )
+                            : [];
+                    if (failedNames.length > 0 || skippedNames.length > 0) {
+                        // 前の失敗の通知がまだ出ていれば、その名前も残す
+                        setNotice((prev) => {
+                            const failed = [
+                                ...(prev?.failedNames ?? []),
+                                ...failedNames,
+                            ];
+                            const messages = [];
+                            if (failed.length === 1)
+                                messages.push(`Failed to parse: ${failed[0]}`);
+                            else if (failed.length > 1)
+                                messages.push(
+                                    `Failed to parse ${failed.length} files: ${failed.join(', ')}`,
+                                );
+                            if (skippedNames.length > 0)
+                                messages.push(
+                                    notNormalizedMessage(
+                                        skippedNames,
+                                        normalizationWavelength,
+                                    ),
+                                );
+                            return {
+                                type: failed.length > 0 ? 'error' : 'warning',
+                                message: messages.join(' / '),
+                                failedNames: failed,
+                                id: Date.now(),
+                            };
                         });
                     }
                     setXRange(null);
@@ -373,9 +434,10 @@ export default function App() {
 
                 if (wnIndices.length > 0) {
                     const n = wnIndices.length;
-                    setConfirmState({
+                    const wnNames = wnIndices.map((i) => sortedInfos[i]);
+                    requestConfirm({
                         title: 'Convert Wavenumber to Wavelength?',
-                        body: `${n} ${n === 1 ? 'file has' : 'files have'} a Wavenumber header.\nConvert X values from cm⁻¹ to Wavelength (μm) using λ = 10000 / ν?`,
+                        body: `${n} ${n === 1 ? 'file has' : 'files have'} a Wavenumber header: ${wnNames.reverse().join(', ')}\nConvert X values from cm⁻¹ to Wavelength (μm) using λ = 10000 / ν?`,
                         confirmLabel: 'Convert',
                         cancelLabel: 'Keep as-is',
                         danger: false,
@@ -395,12 +457,20 @@ export default function App() {
             xLabel,
             yLabel,
             seenHeaders,
+            requestConfirm,
+            normalizationMode,
+            normalizationWavelength,
         ],
     );
 
     const classifyAndAddFiles = useCallback(
         (files) => {
             if (!files.length) return;
+            // 単位も軸も Data Type で決まるので、選ばれるまで読まずに待つ
+            if (!presetSelected) {
+                setPendingOpenFiles((prev) => [...prev, ...files]);
+                return;
+            }
             if (presetSelected !== 'wavelength-reflectance') {
                 parseAndAddFiles(files);
                 return;
@@ -414,17 +484,20 @@ export default function App() {
                     ext === 'tab' ||
                     ext === 'dpt' ||
                     ext === 'xml' ||
-                    /^\d+$/.test(ext) ||
-                    ext === 'opus'
+                    isOpusExtension(ext)
                 )
                     immediate.push(f);
                 else needsUnit.push(f);
             }
             if (needsUnit.length) {
-                setUnitQueryFiles(needsUnit);
-                setUnitSelections(needsUnit.map(() => 'um'));
+                // ダイアログが出ている間に開かれた分は、聞いている途中の分に足す
+                setUnitQueryFiles((prev) => [...prev, ...needsUnit]);
+                setUnitSelections((prev) => [
+                    ...prev,
+                    ...needsUnit.map(() => 'um'),
+                ]);
                 setUnitDialogVisible(true);
-                setImmediateReflectanceFiles(immediate);
+                setImmediateReflectanceFiles((prev) => [...prev, ...immediate]);
             } else {
                 parseAndAddFiles(immediate);
             }
@@ -494,7 +567,7 @@ export default function App() {
     }, []);
     const clearAll = useCallback(() => {
         if (!traces.length) return;
-        setConfirmState({
+        requestConfirm({
             title: 'Unload all spectra?',
             body: 'All loaded spectra will be unloaded from the viewer.',
             confirmLabel: 'Unload',
@@ -507,7 +580,7 @@ export default function App() {
                 groupColorCountersRef.current = {};
             },
         });
-    }, [traces.length]);
+    }, [traces.length, requestConfirm]);
     const resetZoom = useCallback(() => {
         setXRange(null);
         setYRange(null);
@@ -1006,15 +1079,13 @@ export default function App() {
     );
 
     React.useEffect(() => {
-        if (xRange) {
-            setXMinInput(String(xRange[0]));
-            setXMaxInput(String(xRange[1]));
-        }
-        if (yRange) {
-            setYMinInput(String(yRange[0]));
-            setYMaxInput(String(yRange[1]));
-        }
-    }, [xRange, yRange]);
+        setXMinInput(String(xRange?.[0] ?? ''));
+        setXMaxInput(String(xRange?.[1] ?? ''));
+    }, [xRange]);
+    React.useEffect(() => {
+        setYMinInput(String(yRange?.[0] ?? ''));
+        setYMaxInput(String(yRange?.[1] ?? ''));
+    }, [yRange]);
 
     // 通知バナーは 8 秒で自動消去
     React.useEffect(() => {
@@ -1027,7 +1098,8 @@ export default function App() {
 
     // 空グループのカラーカウンタを削除（次に追加時は palette[0] から再開）
     React.useEffect(() => {
-        const inUse = new Set(traceGroupIds);
+        // カウンタのキーは文字列。グループが無いとき（null）の分も残るよう、文字列でそろえる
+        const inUse = new Set(traceGroupIds.map(String));
         for (const key of Object.keys(groupColorCountersRef.current)) {
             if (!inUse.has(key)) delete groupColorCountersRef.current[key];
         }
@@ -1101,6 +1173,14 @@ export default function App() {
             cleanup?.();
         };
     }, []);
+
+    // 凡例からドラッグしたスペクトルの番号。ファイルや文字のドラッグなら null
+    // （ファイルでは getData が空文字を返し、Number('') は 0 になるので先に除く）
+    const draggedTraceIndex = (e) => {
+        if (e.dataTransfer.files?.length) return null;
+        const text = e.dataTransfer.getData('text/plain');
+        return /^\d+$/.test(text) && traces[text] ? Number(text) : null;
+    };
 
     return (
         // biome-ignore lint/a11y/noStaticElementInteractions: ファイルのドロップ領域。クリック操作ではなく、キーボードからは同等機能のファイル選択ボタンを用意している
@@ -1443,10 +1523,9 @@ export default function App() {
                                 }}
                                 onDragOver={(e) => e.preventDefault()}
                                 onDrop={(e) => {
-                                    const traceIndexStr =
-                                        e.dataTransfer.getData('text/plain');
-                                    const idx = Number(traceIndexStr);
-                                    if (!Number.isFinite(idx)) return;
+                                    // ファイルなら、.app のドロップ処理が読み込む
+                                    const idx = draggedTraceIndex(e);
+                                    if (idx === null) return;
                                     const isCopy = e.ctrlKey;
                                     if (isCopy) {
                                         const src = traces[idx];
@@ -1464,7 +1543,6 @@ export default function App() {
                                                     newColorIdx % palette.length
                                                 ],
                                             },
-                                            name: filesInfo[idx],
                                         };
                                         setEntries((prev) => [
                                             ...prev,
@@ -1523,6 +1601,19 @@ export default function App() {
                                 const id = String(nextNum);
                                 const name = String(nextNum);
                                 setGroups((prev) => [...prev, { id, name }]);
+                                if (activeGroupId === null) {
+                                    // グループが無い間に読み込んだ分を、足したグループに入れる
+                                    const counters =
+                                        groupColorCountersRef.current;
+                                    counters[id] = counters[null] ?? 0;
+                                    setEntries((prev) =>
+                                        prev.map((en) =>
+                                            en.groupId === null
+                                                ? { ...en, groupId: id }
+                                                : en,
+                                        ),
+                                    );
+                                }
                                 setActiveGroupId(id);
                                 setGroupToggleState((prev) => ({
                                     ...prev,
@@ -1705,19 +1796,14 @@ export default function App() {
                                             setDragOverLegend(null)
                                         }
                                         onDrop={(e) => {
+                                            setDragOverLegend(null);
+                                            // ファイルなら、.app のドロップ処理が読み込む
+                                            const fromIdx =
+                                                draggedTraceIndex(e);
+                                            if (fromIdx === null) return;
                                             e.preventDefault();
                                             e.stopPropagation();
-                                            const fromIdx = Number(
-                                                e.dataTransfer.getData(
-                                                    'text/plain',
-                                                ),
-                                            );
-                                            setDragOverLegend(null);
-                                            if (
-                                                !Number.isFinite(fromIdx) ||
-                                                fromIdx === idx
-                                            )
-                                                return;
+                                            if (fromIdx === idx) return;
                                             const rect =
                                                 e.currentTarget.getBoundingClientRect();
                                             const position =
@@ -1943,12 +2029,12 @@ export default function App() {
                     danger={confirmState.danger}
                     onConfirm={() => {
                         const fn = confirmState.onConfirm;
-                        setConfirmState(null);
+                        closeConfirm();
                         fn();
                     }}
                     onCancel={() => {
                         const fn = confirmState.onDismiss;
-                        setConfirmState(null);
+                        closeConfirm();
                         if (fn) fn();
                     }}
                 />
@@ -2012,13 +2098,12 @@ export default function App() {
                                     skipped.push(filesInfo[i]);
                             }
                             if (skipped.length > 0) {
-                                const msg =
-                                    skipped.length === 1
-                                        ? `1 spectrum was not normalized because x = ${wavelength} is outside its data range: ${skipped[0]}`
-                                        : `${skipped.length} spectra were not normalized because x = ${wavelength} is outside their data range.`;
                                 setNotice({
                                     type: 'warning',
-                                    message: msg,
+                                    message: notNormalizedMessage(
+                                        skipped,
+                                        wavelength,
+                                    ),
                                     id: Date.now(),
                                 });
                             }
@@ -2055,7 +2140,10 @@ export default function App() {
                                 });
                             }
                         }
-                        if (mode === 'minmax') {
+                        if (stackEnabled) {
+                            // 段の数だけ縦に伸びるので、1 本分の範囲では上の段が切れる
+                            setYRange(null);
+                        } else if (mode === 'minmax') {
                             setYRange([0, 1]);
                         } else if (mode === 'max') {
                             // 可視トレース×現在の X 範囲で規格化後の min/max を求め Y 軸にフィット
@@ -2135,12 +2223,11 @@ export default function App() {
                         });
                     }}
                     onApply={() => {
-                        unitQueryFiles.forEach((f, i) => {
-                            parseAndAddFiles([f], unitSelections[i]);
-                        });
+                        parseAndAddFiles(
+                            [...unitQueryFiles, ...immediateReflectanceFiles],
+                            unitSelections,
+                        );
                         setUnitDialogVisible(false);
-                        if (immediateReflectanceFiles.length)
-                            parseAndAddFiles(immediateReflectanceFiles);
                         setImmediateReflectanceFiles([]);
                         setUnitQueryFiles([]);
                         setUnitSelections([]);
@@ -2215,18 +2302,16 @@ export default function App() {
                                     n > 0
                                         ? `This group and its ${n} loaded ${n === 1 ? 'spectrum' : 'spectra'} will be unloaded from the viewer.\nSpectra also shown in other groups will remain.`
                                         : 'This group will be removed.';
-                                // 残すインデックス（クロージャで固定）を先に算出して entries に適用
-                                const keptIndices = traceGroupIds
-                                    .map((gid, i) => (gid !== id ? i : -1))
-                                    .filter((i) => i >= 0);
-                                setConfirmState({
+                                requestConfirm({
                                     title: `Close group "${gObj.name}"?`,
                                     body,
                                     confirmLabel: 'Close',
                                     danger: true,
                                     onConfirm: () => {
                                         setEntries((prev) =>
-                                            keptIndices.map((i) => prev[i]),
+                                            prev.filter(
+                                                (en) => en.groupId !== id,
+                                            ),
                                         );
                                         setGroups((prev) => {
                                             const remaining = prev.filter(

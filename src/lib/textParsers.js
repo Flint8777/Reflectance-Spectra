@@ -1,5 +1,9 @@
 // テキスト形式（DPT / 空白区切り / RELAB TAB+XML）のパーサ
 
+// 数値 1 つ（.865344 や 0.51E+03 のような書き方も RELAB の実物にある）
+const NUM = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?`;
+const RELAB_ROW = new RegExp(`^${NUM}\\s+${NUM}(?:\\s+${NUM})?$`);
+
 // RELAB .tabファイル判定関数
 export function isRelabTabFile(text) {
     const lines = text
@@ -12,11 +16,7 @@ export function isRelabTabFile(text) {
     // 2行目以降が「数値 空白 数値」または「数値 空白 数値 空白 数値」形式
     let dataLineCount = 0;
     for (let i = 1; i < lines.length; ++i) {
-        if (
-            /^[-+]?\d+(?:\.\d+)?\s+[-+]?\d+(?:\.\d+)?(?:\s+[-+]?\d+(?:\.\d+)?)?$/.test(
-                lines[i],
-            )
-        ) {
+        if (RELAB_ROW.test(lines[i])) {
             dataLineCount++;
         } else {
             break;
@@ -55,10 +55,8 @@ export function parseDPT(text) {
         if (!t || t.startsWith('#')) continue;
         // DPTファイルはカンマ区切り専用
         if (!t.includes(',')) continue;
-        const parts = t
-            .split(',')
-            .map((p) => p.trim())
-            .filter(Boolean);
+        // 空欄を詰めると、次の列の値を y として読んでしまう
+        const parts = t.split(',');
         if (parts.length < 2) continue;
         const x = parseFloat(parts[0]);
         const y = parseFloat(parts[1]);

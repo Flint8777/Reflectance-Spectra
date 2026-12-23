@@ -847,7 +847,9 @@ export function BulkUnitDialog({
                 >
                     {files.map((f, i) => (
                         <div
-                            key={`${f.name}-${f.size}-${f.lastModified}`}
+                            // 同じファイルを 2 回開くこともある。並びは末尾に足すだけなので番号で区別できる
+                            // biome-ignore lint/suspicious/noArrayIndexKey: 上の理由
+                            key={`${i}-${f.name}`}
                             style={{
                                 display: 'flex',
                                 alignItems: 'center',
