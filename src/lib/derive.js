@@ -1,5 +1,5 @@
 // 複数のスペクトルから新しいスペクトルを作る純粋関数（比・差・平均）
-// スペクトルは { x, y }。結果は x の昇順で、全部のデータがそろう範囲だけを持つ
+// スペクトルは { x, y }。結果は 1 本目の点の並びのままで、全部のデータがそろう範囲だけを持つ
 
 export function ascending({ x, y }) {
     const order = [];
@@ -13,26 +13,79 @@ export function ascending({ x, y }) {
     return { x: order.map((i) => x[i]), y: order.map((i) => y[i]) };
 }
 
-// 昇順の grid の各点での値。間は直線で補う。grid は s の範囲の中にあること
-function resample(s, grid) {
-    let j = 0;
-    return grid.map((g) => {
-        while (j < s.x.length - 1 && s.x[j + 1] <= g) j++;
-        if (s.x[j] === g) return s.y[j];
-        const t = (g - s.x[j]) / (s.x[j + 1] - s.x[j]);
-        return s.y[j] + t * (s.y[j + 1] - s.y[j]);
-    });
+// これより多く途切れるデータは、区間に分けず全体を 1 本として扱う
+const MAX_RUNS = 20;
+
+// 検出器の区間に分ける。x の向きが変わる所と、同じ x が続く所で切る。どれも昇順にして返す。
+// 区間は端が重なることがあり、全体を x で並べると別の検出器の点が交互に並んでしまう
+function splitRuns({ x, y }) {
+    const runs = [];
+    let run = null;
+    let direction = 0;
+    for (let i = 0; i < x.length; i++) {
+        if (!Number.isFinite(x[i])) continue;
+        const step = run ? Math.sign(x[i] - run.x[run.x.length - 1]) : 0;
+        if (step === 0 || step === -direction) {
+            run = { x: [], y: [], points: [] };
+            runs.push(run);
+            direction = 0;
+        } else direction = step;
+        run.x.push(x[i]);
+        run.y.push(y[i]);
+        run.points.push(i);
+    }
+    if (runs.length > MAX_RUNS) return null;
+    for (const r of runs)
+        if (r.x[0] > r.x[r.x.length - 1])
+            for (const list of [r.x, r.y, r.points]) list.reverse();
+    return runs.sort((a, b) => a.x[0] - b.x[0]);
 }
 
-// 1 本目の x にそろえる。重なる範囲に 2 点以上なければ null
+const covers = (s, v) => s.x[0] <= v && v <= s.x[s.x.length - 1];
+
+// 昇順の s の、範囲の中の v での値。間は直線で補う
+function valueAt(s, v) {
+    let lo = 0;
+    let hi = s.x.length - 1;
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (s.x[mid] <= v) lo = mid;
+        else hi = mid - 1;
+    }
+    if (s.x[lo] === v) return s.y[lo];
+    const t = (v - s.x[lo]) / (s.x[lo + 1] - s.x[lo]);
+    return s.y[lo] + t * (s.y[lo + 1] - s.y[lo]);
+}
+
+// 1 本目の x にそろえる。区間の数が同じなら、同じ順番の区間どうしを対応させる。
+// 重なる範囲に 2 点以上なければ null
 function onCommonGrid(spectra) {
-    const list = spectra.map(ascending);
-    if (list.some((s) => !s.x.length)) return null;
-    const lo = Math.max(...list.map((s) => s.x[0]));
-    const hi = Math.min(...list.map((s) => s.x[s.x.length - 1]));
-    const x = list[0].x.filter((v) => v >= lo && v <= hi);
-    if (x.length < 2) return null;
-    return { x, ys: list.map((s) => resample(s, x)) };
+    const sorted = spectra.map(ascending);
+    if (sorted.some((s) => !s.x.length)) return null;
+    const lo = Math.max(...sorted.map((s) => s.x[0]));
+    const hi = Math.min(...sorted.map((s) => s.x[s.x.length - 1]));
+    const runs = spectra.map(splitRuns);
+    const [first] = spectra;
+    const runOf = new Map();
+    runs[0]?.forEach((r, k) => {
+        for (const i of r.points) runOf.set(i, k);
+    });
+    const kept = [];
+    for (let i = 0; i < first.x.length; i++)
+        if (first.x[i] >= lo && first.x[i] <= hi) kept.push(i);
+    if (kept.length < 2) return null;
+    const ys = spectra.map((s, n) => {
+        if (n === 0) return kept.map((i) => s.y[i]);
+        const paired = runs[0] && runs[n]?.length === runs[0].length;
+        return kept.map((i) => {
+            const v = first.x[i];
+            const own = paired ? runs[n][runOf.get(i)] : null;
+            if (own && covers(own, v)) return valueAt(own, v);
+            const other = runs[n]?.find((r) => covers(r, v));
+            return valueAt(other ?? sorted[n], v);
+        });
+    });
+    return { x: kept.map((i) => first.x[i]), ys };
 }
 
 export function combine(a, b, quantity) {

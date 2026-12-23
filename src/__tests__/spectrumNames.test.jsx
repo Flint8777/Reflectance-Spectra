@@ -111,4 +111,14 @@ describe('グループの名前', () => {
         expect(document.querySelector('.context-menu')).toBeNull();
         expect(plotData()[0].visible).toBe(true);
     });
+
+    it('メニューを開いたまま別のタブを右クリックすると、そのタブの名前になる', async () => {
+        await load('a.dpt');
+        const tabs = () => [...document.querySelectorAll('.group-item')];
+        fireEvent.contextMenu(tabs()[0]);
+        fireEvent.contextMenu(tabs()[1]);
+        expect(screen.getByLabelText('Group name').value).toBe('2');
+        fireEvent.click(screen.getByText('Rename'));
+        expect(tabs().map((t) => t.textContent)).toEqual(['1', '2']);
+    });
 });

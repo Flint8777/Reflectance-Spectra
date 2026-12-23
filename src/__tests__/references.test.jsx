@@ -162,4 +162,52 @@ describe('参照スペクトル', () => {
         );
         expect(listed()).toEqual([]);
     });
+
+    it('続けて押しても 1 本だけ重ね、隠してあれば出し直す', async () => {
+        await start();
+        await openFile('ref.dpt', [0.1, 0.2]);
+        await openPanel();
+        await save();
+        const add = () =>
+            act(async () => {
+                const button = document.querySelector('.reference-name');
+                fireEvent.click(button);
+                fireEvent.click(button);
+            });
+        await add();
+        expect(shown().map((t) => t.name)).toEqual(['ref.dpt', 'ref.dpt (2)']);
+        fireEvent.click(
+            [...document.querySelectorAll('.legend-item')]
+                .find((el) => el.textContent.includes('(2)'))
+                .querySelector('input[type=checkbox]'),
+        );
+        expect(shown()).toHaveLength(1);
+        await add();
+        expect(shown()).toHaveLength(2);
+    });
+
+    it('規格化の波長がデータの外にある参照は、規格化できないと知らせる', async () => {
+        const first = await start();
+        await openFile('ref.dpt', [0.1, 0.2]);
+        await openPanel();
+        await save();
+        first.unmount();
+        globalThis.__plotProps = undefined;
+        await start();
+        await openFile('long.dpt', [1, 2, 3, 4, 5]);
+        fireEvent.click(screen.getByTitle('Normalize spectra'));
+        fireEvent.click(document.querySelectorAll('input[name=norm-mode]')[1]);
+        fireEvent.change(
+            document.querySelector('.norm-option input[type=number]'),
+            { target: { value: '4' } },
+        );
+        fireEvent.click(screen.getByText('Apply'));
+        await openPanel();
+        await act(async () => {
+            fireEvent.click(document.querySelector('.reference-name'));
+        });
+        expect(document.querySelector('.notice-message').textContent).toContain(
+            'was not normalized',
+        );
+    });
 });

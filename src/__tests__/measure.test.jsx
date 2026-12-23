@@ -40,6 +40,21 @@ describe('meanAt', () => {
     });
 });
 
+describe('meanAt（検出器の区間をつないだデータ）', () => {
+    // 2–5 µm のあとに 0.5–2 µm が続くファイル
+    const xs = [2, 3, 4, 5, 0.5, 1, 1.5, 1.9];
+    const ys = [9, 9, 9, 9, 2, 2, 2, 2];
+
+    it('区間のつなぎ目の飛びを、隣どうしの点として扱わない', () => {
+        expect(meanAt(xs, ys, 0.7, 0)).toBeCloseTo(2, 12);
+        expect(meanAt(xs, ys, 4.5, 0)).toBeCloseTo(9, 12);
+    });
+
+    it('区間の間は、すぐ下とすぐ上の点から補う', () => {
+        expect(meanAt(xs, ys, 1.95, 0)).toBeCloseTo(5.5, 12);
+    });
+});
+
 describe('parseColumns', () => {
     it('値と比を、書いた順の列にする', () => {
         const { columns, invalid } = parseColumns('0.55, 2.45 / 0.80');

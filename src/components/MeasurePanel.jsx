@@ -10,10 +10,10 @@ import {
 } from '../lib/measure.js';
 import { CopyIcon, IconButton } from './icons.jsx';
 
+const EMPTY = { columns: '', bands: '', halfWidth: '0' };
 const DEFAULTS = {
     'wavelength-reflectance': {
         columns: '0.55, 0.75/0.55, 1.60/0.80, 2.45/1.60',
-        bands: '',
         halfWidth: '0.005',
     },
 };
@@ -72,10 +72,9 @@ export function MeasurePanel({
     onNotice,
     onContinua,
 }) {
-    const [settings, setSettings] = useStoredState(
-        `measure:${preset}`,
-        DEFAULTS[preset] ?? { columns: '', bands: '', halfWidth: '0' },
-    );
+    const [stored, setSettings] = useStoredState(`measure:${preset}`, {});
+    // 前の版が残した設定に、あとで増えた欄が無いことがある
+    const settings = { ...EMPTY, ...DEFAULTS[preset], ...stored };
     const halfWidth = Math.max(0, parseFloat(settings.halfWidth) || 0);
     const { columns: points, invalid: badPoints } = useMemo(
         () => parseColumns(settings.columns),

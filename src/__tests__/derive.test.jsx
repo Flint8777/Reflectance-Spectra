@@ -45,6 +45,29 @@ describe('combine', () => {
         expect(r.y[2]).toBe(0.5);
     });
 
+    it('検出器の区間が重なっていても、同じ区間どうしで割る', () => {
+        // 0.95–1.05 が重なり、高さが違う。同じ試料を違う刻みで測った 2 本
+        const joined = (n) => {
+            const run = (from, to, y) =>
+                Array.from({ length: n }, (_, i) => [
+                    from + ((to - from) * i) / (n - 1),
+                    y,
+                ]);
+            const rows = [...run(0.5, 1.05, 0.3), ...run(0.95, 2.5, 0.34)];
+            return { x: rows.map((r) => r[0]), y: rows.map((r) => r[1]) };
+        };
+        const r = combine(joined(300), joined(317), 'ratio');
+        expect(Math.min(...r.y)).toBeCloseTo(1, 10);
+        expect(Math.max(...r.y)).toBeCloseTo(1, 10);
+        expect(r.x).toHaveLength(600);
+    });
+
+    it('つなぎ目で同じ波長が 2 回出て、向きが逆でも対応が崩れない', () => {
+        const a = { x: [0, 1, 1, 2], y: [0.3, 0.3, 0.6, 0.6] };
+        const b = { x: [2, 1, 1, 0], y: [0.6, 0.6, 0.3, 0.3] };
+        close(combine(a, b, 'ratio').y, [1, 1, 1, 1]);
+    });
+
     it('範囲が重ならなければ null', () => {
         expect(
             combine(
@@ -197,5 +220,51 @@ describe('比・差・平均', () => {
         fireEvent.click(screen.getByText('Mean ± SD of 2 visible'));
         const again = shown().find((t) => t.name === 'Mean of 2 (2)');
         expect(again.y).toEqual([2, 2]);
+    });
+
+    it('グループを全部閉じたあとでも、元のスペクトルを比のグループに混ぜない', async () => {
+        render(<App />);
+        fireEvent.click(screen.getByText('Reflectance Spectra'));
+        for (let i = 0; i < 2; i++) {
+            fireEvent.contextMenu(document.querySelector('.group-item'));
+            fireEvent.click(screen.getByText('Close Group'));
+            fireEvent.click(screen.getByText('Close'));
+        }
+        await act(async () => {
+            fireEvent.change(document.getElementById('file-input'), {
+                target: {
+                    files: [dpt('a.dpt', [2, 4]), dpt('b.dpt', [1, 1])],
+                },
+            });
+        });
+        await waitFor(() => expect(plotProps()?.data).toHaveLength(2));
+        fireEvent.click(screen.getByTitle('Calculate from spectra'));
+        fireEvent.click(screen.getByText('A / B'));
+        expect(shown().map((t) => t.name)).toEqual(['a.dpt / b.dpt']);
+        fireEvent.click(document.querySelector('.group-item'));
+        expect(shown().map((t) => t.name)).toEqual(['b.dpt', 'a.dpt']);
+    });
+
+    it('Auto-fit Y は、±1 SD の線も入る範囲にする', async () => {
+        await open(dpt('a.dpt', [1, 1.01]), dpt('b.dpt', [3, 3.01]));
+        fireEvent.click(screen.getByText('Mean ± SD of 2 visible'));
+        for (const box of document.querySelectorAll(
+            '.legend-item input[type=checkbox]',
+        ))
+            if (!box.closest('.legend-item').textContent.includes('Mean'))
+                fireEvent.click(box);
+        fireEvent.click(screen.getByTitle(/^Auto-fit Y/));
+        const [lo, hi] = plotProps().layout.yaxis.range;
+        expect(lo).toBeLessThan(2 - Math.SQRT2);
+        expect(hi).toBeGreaterThan(2 + Math.SQRT2);
+    });
+
+    it('比のグループと元のグループを行き来すると、縦の拡大を持ち越さない', async () => {
+        await open(dpt('a.dpt', [2, 4]), dpt('b.dpt', [1, 1]));
+        fireEvent.click(screen.getByText('A / B'));
+        fireEvent.click(screen.getByTitle(/^Auto-fit Y/));
+        expect(plotProps().layout.yaxis.range).toBeDefined();
+        fireEvent.click(screen.getByText('1'));
+        expect(plotProps().layout.yaxis.range).toBeUndefined();
     });
 });

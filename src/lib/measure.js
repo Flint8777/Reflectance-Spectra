@@ -2,15 +2,16 @@
 
 // target ± halfWidth の点の平均。幅の中に点が無ければ両隣から直線で補う。
 // データの範囲の外は、端の点が幅に入っていても null（外挿した値を出さない）。
-// x の昇順・降順は問わない。10 万点のデータをカーソルに合わせて読むので、配列は写さない
+// x の並びは問わない（検出器の区間を順不同につないだファイルもある）。10 万点のデータをカーソルに合わせて読むので、配列は写さない
 export function meanAt(xs, ys, target, halfWidth = 0) {
     const reach = halfWidth * (1 + 1e-9) + 1e-12;
     let sum = 0;
     let n = 0;
-    let interpolated = null;
-    let covered = false;
-    let prevX = Number.NaN;
-    let prevY = Number.NaN;
+    // target のすぐ下とすぐ上の点
+    let below = Number.NaN;
+    let above = Number.NaN;
+    let yBelow = 0;
+    let yAbove = 0;
     for (let i = 0; i < xs.length; i++) {
         const x = xs[i];
         const y = ys[i];
@@ -19,17 +20,18 @@ export function meanAt(xs, ys, target, halfWidth = 0) {
             sum += y;
             n++;
         }
-        if (x === target) covered = true;
-        if ((prevX - target) * (x - target) < 0) {
-            covered = true;
-            interpolated ??=
-                prevY + ((target - prevX) / (x - prevX)) * (y - prevY);
+        if (x <= target && !(x <= below)) {
+            below = x;
+            yBelow = y;
         }
-        prevX = x;
-        prevY = y;
+        if (x >= target && !(x >= above)) {
+            above = x;
+            yAbove = y;
+        }
     }
-    if (!covered) return null;
-    return n > 0 ? sum / n : interpolated;
+    if (Number.isNaN(below) || Number.isNaN(above)) return null;
+    if (n > 0) return sum / n;
+    return yBelow + ((target - below) / (above - below)) * (yAbove - yBelow);
 }
 
 const NUMBER = String.raw`\d+(?:\.\d*)?|\.\d+`;

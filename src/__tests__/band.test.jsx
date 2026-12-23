@@ -152,4 +152,15 @@ describe('帯の列と、図の上の連続体', () => {
         fireEvent.click(screen.getByTitle('Hide values at wavelengths'));
         expect(continua()).toHaveLength(0);
     });
+
+    it('帯の欄が無かった頃の設定が残っていても開ける', () => {
+        fireEvent.click(screen.getByTitle('Hide values at wavelengths'));
+        localStorage.setItem(
+            'measure:wavelength-reflectance',
+            JSON.stringify({ columns: '3', halfWidth: '0' }),
+        );
+        fireEvent.click(screen.getByTitle('Values at wavelengths'));
+        expect(headers()).toEqual(['3']);
+        expect(screen.getByLabelText('Bands').value).toBe('');
+    });
 });

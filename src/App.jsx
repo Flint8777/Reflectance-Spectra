@@ -551,18 +551,24 @@ export default function App() {
         [classifyAndAddFiles],
     );
 
-    const toggleVisibility = useCallback((idx) => {
-        setEntries((prev) =>
-            prev.map((e, i) => (i === idx ? { ...e, visible: !e.visible } : e)),
-        );
-    }, []);
-
-    // 指定インデックス群の可視性を一括設定
-    const setVisibilityForIndices = useCallback((indices, visible) => {
+    // 選んだ行の表示を変える（visible を省くと反転）。手で選び直したら、
+    // グループを隠す前の選び方（shownBeforeHide）は忘れる
+    const chooseVisibility = useCallback((indices, visible) => {
         const targets = new Set(indices);
-        setEntries((prev) =>
-            prev.map((e, i) => (targets.has(i) ? { ...e, visible } : e)),
-        );
+        setEntries((prev) => {
+            const groupIds = new Set(indices.map((i) => prev[i]?.groupId));
+            return prev.map((e, i) =>
+                groupIds.has(e.groupId)
+                    ? {
+                          ...e,
+                          visible: targets.has(i)
+                              ? (visible ?? !e.visible)
+                              : e.visible,
+                          shownBeforeHide: undefined,
+                      }
+                    : e,
+            );
+        });
     }, []);
 
     // 名前を空にしたら、読み込んだときの名前に戻す
@@ -594,8 +600,13 @@ export default function App() {
         setEntries((prev) =>
             prev.map((e) => {
                 if (e.groupId !== groupId) return e;
+                // 隠している間に足されたファイルがあっても、前の選び方を残す
                 if (!hidden)
-                    return { ...e, visible: false, shownBeforeHide: e.visible };
+                    return {
+                        ...e,
+                        visible: false,
+                        shownBeforeHide: e.visible || e.shownBeforeHide,
+                    };
                 const { shownBeforeHide, ...rest } = e;
                 return {
                     ...rest,
@@ -695,12 +706,15 @@ export default function App() {
         setLegendSortKey('custom');
     };
 
-    // 番号のグループを足して id を返す。グループが無い間に読み込んだ分は、そこへ入れる
-    const addGroup = (name) => {
+    const nextGroupNumber = () => {
         const nums = groups
             .map((gr) => Number(gr.id))
             .filter((n) => Number.isFinite(n));
-        const id = String(nums.length ? Math.max(...nums) + 1 : 1);
+        return nums.length ? Math.max(...nums) + 1 : 1;
+    };
+    // グループを足して id を返す。グループが無い間に読み込んだ分は、そこへ入れる
+    const addGroup = (name, number = nextGroupNumber()) => {
+        const id = String(number);
         setGroups((prev) => [...prev, { id, name: name ?? id }]);
         if (activeGroupId === null) {
             const counters = groupColorCountersRef.current;
@@ -731,8 +745,7 @@ export default function App() {
 
     // ファイルから読んだのではないスペクトルを足す。items は { name, color, x, y, meta }
     const addSpectra = (items, groupId) => {
-        const taken = new Set(filesInfo);
-        const added = items.map(({ name, color, x, y, meta }) => {
+        const build = ({ name, color, x, y, meta }, taken) => {
             const file = uniqueFileName(name, taken);
             return {
                 trace: {
@@ -748,8 +761,42 @@ export default function App() {
                 visible: true,
                 groupId,
             };
+        };
+        // 同じ参照が今のグループにもうあれば、足さずに表示する
+        const isSame = (e, item) =>
+            item.meta?.referenceId !== undefined &&
+            e.groupId === groupId &&
+            e.trace.meta?.referenceId === item.meta.referenceId;
+        // 重なりは最新の一覧で見る。続けて押したときに 2 本入るのを防ぐ
+        setEntries((prev) => {
+            const taken = new Set(prev.map((e) => e.file));
+            return [
+                ...prev.map((e) =>
+                    items.some((item) => isSame(e, item))
+                        ? { ...e, visible: true }
+                        : e,
+                ),
+                ...items
+                    .filter((item) => !prev.some((e) => isSame(e, item)))
+                    .map((item) => build(item, taken)),
+            ];
         });
-        setEntries((prev) => [...prev, ...added]);
+        const skipped =
+            normalizationMode === 'wavelength'
+                ? items.filter(
+                      ({ x, y }) =>
+                          !normalizeAtX(x, y, normalizationWavelength),
+                  )
+                : [];
+        if (skipped.length > 0)
+            setNotice({
+                type: 'warning',
+                message: notNormalizedMessage(
+                    skipped.map((s) => s.name),
+                    normalizationWavelength,
+                ),
+                id: Date.now(),
+            });
     };
 
     const noOverlap = (names) =>
@@ -771,8 +818,12 @@ export default function App() {
         if (made.length < results.length)
             noOverlap(results.filter((r) => !r.x).map((r) => r.name));
         if (!made.length) return;
+        // グループが無ければ、元のスペクトルを入れるグループを先に作る
+        const first = nextGroupNumber();
+        if (activeGroupId === null) addGroup();
         const groupId =
-            groups.find((g) => g.name === group)?.id ?? addGroup(group);
+            groups.find((g) => g.name === group)?.id ??
+            addGroup(group, activeGroupId === null ? first + 1 : first);
         addSpectra(made, groupId);
         setActiveGroupId(groupId);
         setYRange(null);
@@ -802,9 +853,17 @@ export default function App() {
         );
     };
 
-    const addReference = ({ name, x, y, meta }) =>
+    const addReference = ({ id, name, x, y, meta }) =>
         addSpectra(
-            [{ name, x, y, meta, color: takeColor(activeGroupId) }],
+            [
+                {
+                    name,
+                    x,
+                    y,
+                    meta: { ...meta, referenceId: id },
+                    color: takeColor(activeGroupId),
+                },
+            ],
             activeGroupId,
         );
     const reportReferenceError = useCallback(
@@ -1104,8 +1163,8 @@ export default function App() {
     const autoFitY = useCallback(() => {
         let mn = Infinity,
             mx = -Infinity;
-        for (const t of visibleTraces) {
-            if (!t.visible || !t.x || !t.y || !t.x.length) continue;
+        for (const t of plotData) {
+            if (t.visible === false || !t.x || !t.y || !t.x.length) continue;
             for (let j = 0; j < t.x.length; j++) {
                 const x = t.x[j],
                     y = t.y[j];
@@ -1120,7 +1179,7 @@ export default function App() {
         const pad =
             span > 0 ? span * 0.05 : Math.max(Math.abs(mn) * 0.05, 1e-6);
         setYRange([mn - pad, mx + pad]);
-    }, [visibleTraces, xRange]);
+    }, [plotData, xRange]);
 
     const onMouseMove = useCallback(
         (ev) => {
@@ -1195,6 +1254,29 @@ export default function App() {
         stackEnabled,
     ]);
 
+    // 反射率と比では縦軸の大きさが違うので、切り替えたら縦の拡大を戻す
+    // biome-ignore lint/correctness/useExhaustiveDependencies: 量が変わったことをきっかけにする
+    React.useEffect(() => {
+        setYRange(null);
+    }, [shownQuantity]);
+
+    // スタック中の縦軸は、本数と間隔（と ±1 SD の線）だけで決める。自動にすると、表示範囲の
+    // 外の点や連続体の線に引きずられる。高さは横の範囲に合わせてそろえ直すので、縦の拡大も
+    // 受けない（枠で囲んだ高さと、拡大したあとの高さが合わなくなる）
+    const stackRange = useMemo(() => {
+        if (!stackEnabled || !visibleIndices.length) return null;
+        let lo = 0;
+        let hi = visibleIndices.length * (1 + stackGap) - stackGap;
+        for (const t of spreadTraces)
+            for (const v of t.y) {
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+            }
+        const pad = (hi - lo) * 0.03;
+        return [lo - pad, hi + pad];
+    }, [stackEnabled, stackGap, visibleIndices, spreadTraces]);
+    const shownYRange = yRange ?? stackRange;
+
     // 規格化・スタックをすると、基準の高さの意味が無くなる
     const baseline =
         stackEnabled || normalizationMode !== 'none'
@@ -1233,8 +1315,9 @@ export default function App() {
             },
             yaxis: {
                 title: { text: displayYLabel, font: { size: 14 } },
-                autorange: yRange == null,
-                range: yRange ?? undefined,
+                autorange: shownYRange == null,
+                range: shownYRange ?? undefined,
+                fixedrange: stackEnabled,
                 exponentformat: 'none',
                 showexponent: 'none',
                 showticklabels: !stackEnabled,
@@ -1243,7 +1326,7 @@ export default function App() {
             hovermode: false,
             dragmode: 'zoom',
         }),
-        [xRange, yRange, xLabel, displayYLabel, stackEnabled, baseline],
+        [xRange, shownYRange, xLabel, displayYLabel, stackEnabled, baseline],
     );
 
     const config = useMemo(
@@ -1459,7 +1542,7 @@ export default function App() {
             const fl = plotEl._fullLayout;
             if (!fl) return;
             const xAuto = fl.xaxis?.autorange !== false;
-            const yAuto = fl.yaxis?.autorange !== false;
+            const yAuto = fl.yaxis?.fixedrange || fl.yaxis?.autorange !== false;
             setPlotIsZoomed(!xAuto || !yAuto);
         };
         if (typeof plotEl.on === 'function') {
@@ -1837,7 +1920,7 @@ export default function App() {
                             const xu = unitOf(xLabel);
                             const yu =
                                 normalizationMode === 'none'
-                                    ? unitOf(yLabel)
+                                    ? unitOf(displayYLabel)
                                     : '';
                             return `X: ${dataCoord.x.toFixed(4)}${xu} · Y: ${dataCoord.y.toFixed(4)}${yu}`;
                         })()}
@@ -2119,7 +2202,7 @@ export default function App() {
                                             type="checkbox"
                                             checked={visibility[idx] !== false}
                                             onChange={() =>
-                                                toggleVisibility(idx)
+                                                chooseVisibility([idx])
                                             }
                                         />
                                         <button
@@ -2209,7 +2292,7 @@ export default function App() {
                                                         indeterminate;
                                             }}
                                             onChange={() =>
-                                                setVisibilityForIndices(
+                                                chooseVisibility(
                                                     memberIndices,
                                                     !allVisible,
                                                 )
@@ -2546,6 +2629,7 @@ export default function App() {
                 >
                     <div className="context-menu-title">Group Menu</div>
                     <GroupRename
+                        key={groupContextMenu.groupId}
                         name={
                             groups.find(
                                 (g) => g.id === groupContextMenu.groupId,

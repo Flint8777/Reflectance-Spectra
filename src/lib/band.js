@@ -61,15 +61,14 @@ export function measureBand(xs, ys, { left, right, at }, halfWidth) {
     const yr = meanAt(xs, ys, right, halfWidth);
     // 0 以下の連続体では割れない
     if (!(yl > 0 && yr > 0)) return null;
-    const all = ascending({ x: xs, y: ys });
-    const x = [];
-    const y = [];
-    for (let i = 0; i < all.x.length; i++) {
-        if (all.x[i] < left || all.x[i] > right) continue;
-        if (!Number.isFinite(all.y[i])) continue;
-        x.push(all.x[i]);
-        y.push(all.y[i]);
+    const inside = { x: [], y: [] };
+    for (let i = 0; i < xs.length; i++) {
+        if (!(xs[i] >= left && xs[i] <= right)) continue;
+        if (!Number.isFinite(ys[i])) continue;
+        inside.x.push(xs[i]);
+        inside.y.push(ys[i]);
     }
+    const { x, y } = ascending(inside);
     if (x.length < 3) return null;
     const continuumAt = (v) => yl + ((yr - yl) * (v - left)) / (right - left);
     const relative = y.map((v, i) => v / continuumAt(x[i]));

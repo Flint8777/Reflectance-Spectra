@@ -104,6 +104,51 @@ describe('グループのタブ', () => {
         fireEvent.click(tab('1'));
         expect(shownNames()).toEqual(['a.dpt', 'b.dpt']);
     });
+
+    it('隠している間にファイルを足しても、前に選んでいたものが戻る', async () => {
+        start();
+        await upload(dpt('a.dpt', flat), dpt('b.dpt', flat));
+        fireEvent.click(checkbox('b.dpt'));
+        fireEvent.click(tab('1'));
+        await upload(dpt('c.dpt', flat));
+        fireEvent.click(tab('1'));
+        fireEvent.click(tab('1'));
+        expect(shownNames()).toEqual(['a.dpt', 'c.dpt']);
+    });
+
+    it('隠したあとに手で選び直したら、前の選び方は忘れる', async () => {
+        start();
+        await upload(dpt('a.dpt', flat), dpt('b.dpt', flat));
+        fireEvent.click(checkbox('b.dpt'));
+        fireEvent.click(tab('1'));
+        fireEvent.click(checkbox('b.dpt'));
+        fireEvent.click(checkbox('b.dpt'));
+        fireEvent.click(tab('1'));
+        expect(shownNames()).toEqual(['a.dpt', 'b.dpt']);
+    });
+});
+
+describe('スタック中の縦軸', () => {
+    it('横だけを拡大でき、高さは本数と間隔で決まる', async () => {
+        start();
+        // 表示範囲のすぐ外にとげがある。縦軸はそれに引きずられない
+        const spike = [
+            [1, 0.2],
+            [2, 0.1],
+            [3, 0.2],
+            [3.01, 5],
+        ];
+        await upload(dpt('a.dpt', spike), dpt('b.dpt', spike));
+        expect(plotProps().layout.yaxis.fixedrange).toBe(false);
+        fireEvent.click(screen.getByTitle('Stack display'));
+        await relayout({ 'xaxis.range[0]': 1, 'xaxis.range[1]': 3 });
+        const { yaxis } = plotProps().layout;
+        expect(yaxis.fixedrange).toBe(true);
+        expect(yaxis.range[0]).toBeGreaterThan(-0.2);
+        expect(yaxis.range[0]).toBeLessThan(0);
+        expect(yaxis.range[1]).toBeGreaterThan(2);
+        expect(yaxis.range[1]).toBeLessThan(2.2);
+    });
 });
 
 it('凡例の行をドラッグすると、その行だけが動く', async () => {
@@ -167,8 +212,9 @@ describe('スタック表示', () => {
         const [t] = plotData();
         const inView = t.y.slice(0, 3);
         expect(inView).toEqual([1, 0, 1]);
-        // 縦軸は自動のまま、画面の外の山に引きずられない
-        expect(plotProps().layout.yaxis.range).toBeUndefined();
+        // 縦軸は 1 本分の高さのままで、画面の外の山に引きずられない
+        expect(plotProps().layout.yaxis.range[0]).toBeCloseTo(0, 1);
+        expect(plotProps().layout.yaxis.range[1]).toBeCloseTo(1, 1);
         expect(Math.max(...t.y.filter(Number.isFinite))).toBeLessThanOrEqual(1);
         await relayout({ 'xaxis.autorange': true, 'yaxis.autorange': true });
         expect(Math.max(...plotData()[0].y)).toBe(1);
