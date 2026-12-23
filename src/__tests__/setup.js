@@ -8,8 +8,12 @@ vi.mock('react-plotly.js/factory', () => ({
     default:
         () =>
         ({ data, layout, ...props }) => {
-            // 描画に渡された最新の data / layout をテストから読めるようにしておく
-            globalThis.__plotProps = { data, layout };
+            // 描画に渡された最新の data / layout / onRelayout をテストから使えるようにしておく
+            globalThis.__plotProps = {
+                data,
+                layout,
+                onRelayout: props.onRelayout,
+            };
             return React.createElement('div', {
                 'data-testid': 'plotly-mock',
                 ...props,

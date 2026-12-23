@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import App from '../App.jsx';
+import { opusWithTwoSpectra } from './opusFixture.js';
 
 // 状態管理を組み替える前の挙動を固定するための結合テスト。
 // Plotly は setup.js でモックし、描画に渡された data を globalThis.__plotProps で読む。
@@ -391,4 +392,160 @@ describe('色とグループ', () => {
         expect(plotData()[2].visible).toBe(false); // グループ 2 に入るので今は非表示
         expect(plotData()[1].visible).toBe(true); // 元はグループ 1 に残る
     });
+
+    // エクスプローラからのドロップ。getData('text/plain') は空文字を返す
+    const dropFile = (el) =>
+        act(async () => {
+            fireEvent.drop(el, {
+                dataTransfer: {
+                    files: [
+                        dpt('c.dpt', [
+                            [1, 0.5],
+                            [2, 0.6],
+                        ]),
+                    ],
+                    getData: () => '',
+                },
+            });
+        });
+    const summary = () =>
+        plotData().map((t) => [t.name, t.visible, t.line.color]);
+
+    it('凡例の行にファイルを落とすと、並びを変えずに読み込む', async () => {
+        await loadTwo();
+        const before = summary();
+        await dropFile(screen.getAllByTitle('Unload')[0].parentElement);
+        await waitFor(() => expect(plotData()).toHaveLength(3));
+        expect(summary().slice(0, 2)).toEqual(before);
+        expect(plotData()[2].name).toBe('c.dpt');
+    });
+
+    it('グループのタブにファイルを落とすと、今あるトレースを動かさずに読み込む', async () => {
+        await loadTwo();
+        const before = summary();
+        await dropFile(groupTab('2'));
+        await waitFor(() => expect(plotData()).toHaveLength(3));
+        expect(summary().slice(0, 2)).toEqual(before);
+        expect(plotData()[2].name).toBe('c.dpt');
+    });
+
+    it('コピーは元のスペクトルの名前を保つ', async () => {
+        await loadTwo();
+        await act(async () => {
+            fireEvent.drop(document.querySelector('.app'), {
+                dataTransfer: {
+                    files: [new File([opusWithTwoSpectra()], 'm.0')],
+                    getData: () => '',
+                },
+            });
+        });
+        await waitFor(() => expect(plotData()).toHaveLength(4));
+        const src = plotData()[2];
+        expect(src.name).toMatch(/^m\.0 \[.+\]$/);
+        dropOnGroup('2', 2, true);
+        await waitFor(() => expect(plotData()).toHaveLength(5));
+        expect(plotData()[4].name).toBe(src.name);
+    });
+
+    it('グループが無い間に読み込んだスペクトルは、足したグループに入る', async () => {
+        startReflectance();
+        for (const id of screen
+            .getAllByTitle(/Drop a spectrum here/)
+            .map((el) => el.textContent)) {
+            fireEvent.contextMenu(groupTab(id));
+            fireEvent.click(screen.getByText('Close Group'));
+            fireEvent.click(
+                document.querySelector('.confirm-dialog .danger-btn'),
+            );
+        }
+        const two = [
+            [1, 0.1],
+            [2, 0.2],
+        ];
+        await upload([dpt('a.dpt', two)]);
+        await waitFor(() => expect(plotData()).toHaveLength(1));
+        fireEvent.click(screen.getByTitle('Add new group'));
+        expect(plotData()[0].visible).toBe(true);
+        await upload([dpt('b.dpt', two)]);
+        await waitFor(() => expect(plotData()).toHaveLength(2));
+        expect(plotData().map((t) => t.visible)).toEqual([true, true]);
+        expect(plotData()[1].line.color).not.toBe(plotData()[0].line.color);
+    });
+});
+
+describe('規格化と表示範囲', () => {
+    const rows = (x0) => [
+        [x0, 0.2],
+        [x0 + 1, 0.4],
+        [x0 + 2, 0.8],
+    ];
+    const normalize = async (label) => {
+        fireEvent.click(screen.getByTitle(/Normalize spectra|Active:/));
+        fireEvent.click(screen.getByLabelText(label));
+        await act(async () => {
+            fireEvent.click(screen.getByText('Apply'));
+        });
+    };
+    const notice = () =>
+        document.querySelector('.notice-message')?.textContent ?? '';
+    const axes = () => globalThis.__plotProps.layout;
+    const relayout = (ev) =>
+        act(async () => {
+            globalThis.__plotProps.onRelayout(ev);
+        });
+
+    it('規格化中に、規格化できないスペクトルを足したら知らせる', async () => {
+        startReflectance();
+        await upload([dpt('a.dpt', rows(1))]);
+        await waitFor(() => expect(plotData()).toHaveLength(1));
+        await normalize(/Normalize at x =/); // 既定は x = 2
+        expect(plotData()[0].y).toEqual([0.5, 1, 2]);
+        expect(notice()).toBe('');
+        await upload([dpt('far.dpt', rows(6))]);
+        await waitFor(() => expect(plotData()).toHaveLength(2));
+        expect(notice()).toMatch(/not normalized.*x = 2 .*far\.dpt/);
+    });
+
+    it('規格化できないものと読めないものを一緒に開いたら、両方の名前を知らせる', async () => {
+        startReflectance();
+        await upload([dpt('a.dpt', rows(1))]);
+        await waitFor(() => expect(plotData()).toHaveLength(1));
+        await normalize(/Normalize at x =/);
+        await upload([dpt('far.dpt', rows(6)), dpt('broken.dpt', [])]);
+        await waitFor(() => expect(plotData()).toHaveLength(2));
+        expect(notice()).toContain('broken.dpt');
+        expect(notice()).toContain('far.dpt');
+    });
+
+    it('プロットのダブルクリックで表示範囲が自動に戻ったら、範囲の指定も消える', async () => {
+        startReflectance();
+        await upload([dpt('a.dpt', rows(1))]);
+        await waitFor(() => expect(plotData()).toHaveLength(1));
+        await relayout({
+            'xaxis.range[0]': 1.5,
+            'xaxis.range[1]': 2.5,
+            'yaxis.range[0]': 0.3,
+            'yaxis.range[1]': 0.6,
+        });
+        expect(axes().xaxis.range).toEqual([1.5, 2.5]);
+        await relayout({ 'xaxis.autorange': true, 'yaxis.autorange': true });
+        expect(axes().xaxis.range).toBeUndefined();
+        expect(axes().yaxis.range).toBeUndefined();
+    });
+
+    it.each([/^Min-Max/, /^Normalize by max/])(
+        'スタック中に %s で規格化しても、上のスペクトルが切れない',
+        async (label) => {
+            startReflectance();
+            await upload([dpt('a.dpt', rows(1)), dpt('b.dpt', rows(1))]);
+            await waitFor(() => expect(plotData()).toHaveLength(2));
+            fireEvent.click(screen.getByTitle('Stack display'));
+            fireEvent.click(screen.getByText('Close'));
+            await normalize(label);
+            const top = Math.max(...plotData().flatMap((t) => t.y));
+            expect(top).toBe(2);
+            const range = axes().yaxis.range;
+            if (range) expect(range[1]).toBeGreaterThanOrEqual(top);
+        },
+    );
 });
