@@ -164,3 +164,37 @@ describe('帯の列と、図の上の連続体', () => {
         expect(screen.getByLabelText('Bands').value).toBe('');
     });
 });
+
+describe('平均の幅の既定', () => {
+    it('幅が 0.01 µm ほどの鋭い帯の深さを、ほとんど削らない', async () => {
+        const depth = 0.37;
+        const lines = Array.from({ length: 1001 }, (_, i) => {
+            const x = 1.3 + i * 0.0002;
+            const dip = Math.exp(-((x - 1.4) ** 2) / (2 * 0.005 ** 2));
+            return `${x.toFixed(4)},${0.8 * (1 - depth * dip)}`;
+        });
+        globalThis.__plotProps = undefined;
+        localStorage.clear();
+        render(<App />);
+        fireEvent.click(screen.getByText('Reflectance Spectra'));
+        await act(async () => {
+            fireEvent.change(document.getElementById('file-input'), {
+                target: { files: [new File([lines.join('\n')], 'sharp.dpt')] },
+            });
+        });
+        await waitFor(() =>
+            expect(globalThis.__plotProps?.data).toHaveLength(1),
+        );
+        fireEvent.click(screen.getByTitle('Values at wavelengths'));
+        fireEvent.change(screen.getByLabelText('Columns'), {
+            target: { value: '' },
+        });
+        fireEvent.change(screen.getByLabelText('Bands'), {
+            target: { value: '1.35-1.45' },
+        });
+        const shown = +document.querySelector('.measure-table td.value')
+            .textContent;
+        expect(shown / depth).toBeGreaterThan(0.99);
+        expect(shown / depth).toBeLessThanOrEqual(1);
+    });
+});

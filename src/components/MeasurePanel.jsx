@@ -14,7 +14,7 @@ const EMPTY = { columns: '', bands: '', halfWidth: '0' };
 const DEFAULTS = {
     'wavelength-reflectance': {
         columns: '0.55, 0.75/0.55, 1.60/0.80, 2.45/1.60',
-        halfWidth: '0.005',
+        halfWidth: '0.001',
     },
 };
 
