@@ -25,30 +25,21 @@ import {
     LabelIcon,
     NameIcon,
     NormalizeIcon,
-    ReferenceIcon,
     StackIcon,
-    TableIcon,
     UnloadIcon,
     UpdateIcon,
     ZoomResetIcon,
 } from './components/icons.jsx';
-import { MeasurePanel } from './components/MeasurePanel.jsx';
 import {
     CalculatePanel,
     EditableName,
     GroupRename,
-    ReferencePanel,
     StackPanel,
 } from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
 import { useUpdater } from './hooks/useUpdater.js';
-import {
-    combine,
-    displayScale,
-    meanAndSpread,
-    spreadLines,
-} from './lib/derive.js';
+import { combine, meanAndSpread, spreadLines } from './lib/derive.js';
 import { isOpusExtension, loadFile } from './lib/fileLoaders.js';
 import { groupLegendFiles } from './lib/legendOrder.js';
 import {
@@ -197,11 +188,7 @@ export default function App() {
     const [stackEnabled, setStackEnabled] = useState(false);
     const [stackGap, setStackGap] = useState(0);
     const [showExportDialog, setShowExportDialog] = useState(false);
-    const [showMeasure, setShowMeasure] = useState(false);
     const [showCalculate, setShowCalculate] = useState(false);
-    const [showReferences, setShowReferences] = useState(false);
-    // 値の表が使った連続体の線（読み込んだ値の高さ）: { key: トレースの番号, line: { x, y } }
-    const [continua, setContinua] = useState([]);
 
     // アップデート関連
     // 関連付け・起動引数で渡されたファイル。データタイプを選ぶまで保留する
@@ -762,24 +749,10 @@ export default function App() {
                 groupId,
             };
         };
-        // 同じ参照が今のグループにもうあれば、足さずに表示する
-        const isSame = (e, item) =>
-            item.meta?.referenceId !== undefined &&
-            e.groupId === groupId &&
-            e.trace.meta?.referenceId === item.meta.referenceId;
         // 重なりは最新の一覧で見る。続けて押したときに 2 本入るのを防ぐ
         setEntries((prev) => {
             const taken = new Set(prev.map((e) => e.file));
-            return [
-                ...prev.map((e) =>
-                    items.some((item) => isSame(e, item))
-                        ? { ...e, visible: true }
-                        : e,
-                ),
-                ...items
-                    .filter((item) => !prev.some((e) => isSame(e, item)))
-                    .map((item) => build(item, taken)),
-            ];
+            return [...prev, ...items.map((item) => build(item, taken))];
         });
         const skipped =
             normalizationMode === 'wavelength'
@@ -852,29 +825,6 @@ export default function App() {
             activeGroupId,
         );
     };
-
-    const addReference = ({ id, name, x, y, meta }) =>
-        addSpectra(
-            [
-                {
-                    name,
-                    x,
-                    y,
-                    meta: { ...meta, referenceId: id },
-                    color: takeColor(activeGroupId),
-                },
-            ],
-            activeGroupId,
-        );
-    const reportReferenceError = useCallback(
-        (err) =>
-            setNotice({
-                type: 'error',
-                message: `Reference spectra: ${err.message}`,
-                id: Date.now(),
-            }),
-        [],
-    );
 
     const applyInlineRange = useCallback(
         (axis) => {
@@ -1050,8 +1000,8 @@ export default function App() {
         [legendFiles, visibility],
     );
 
-    // 値の表に出すスペクトル。規格化・スタックをする前の、読み込んだままの値を使う
-    const measuredSpectra = useMemo(
+    // 計算に使うスペクトル。規格化・スタックをする前の、読み込んだままの値を使う
+    const loadedSpectra = useMemo(
         () =>
             visibleIndices.map((i) => ({
                 key: i,
@@ -1063,13 +1013,6 @@ export default function App() {
             })),
         [visibleIndices, traces, filesInfo],
     );
-
-    // 表の出し入れと行数でプロットの高さが変わる。Plotly は window の resize で測り直す
-    const measureRows = showMeasure ? visibleIndices.length : -1;
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 高さが変わるきっかけとして見る
-    React.useEffect(() => {
-        window.dispatchEvent(new Event('resize'));
-    }, [measureRows]);
 
     // 現在のグループのみ表示 + スタック適用（単位高さにスケール後、順位 × offset を加算）
     const visibleTraces = useMemo(() => {
@@ -1115,40 +1058,9 @@ export default function App() {
             }),
         [visibleIndices, traces, visibleTraces],
     );
-    const continuumTraces = useMemo(
-        () =>
-            continua
-                .filter(({ key }) => visibleIndices.includes(key))
-                .map(({ key, line }) => {
-                    const { scale, offset } = displayScale(
-                        traces[key].y,
-                        visibleTraces[key].y,
-                    );
-                    return {
-                        x: line.x,
-                        y: line.y.map((v) =>
-                            v === null ? null : scale * v + offset,
-                        ),
-                        type: 'scatter',
-                        mode: 'lines',
-                        showlegend: false,
-                        line: {
-                            color: traces[key].line.color,
-                            width: 1,
-                            dash: 'dash',
-                        },
-                    };
-                }),
-        [continua, visibleIndices, traces, visibleTraces],
-    );
-    // 凡例に出さない線。画面と書き出しの両方に足す
-    const overlayTraces = useMemo(
-        () => [...spreadTraces, ...continuumTraces],
-        [spreadTraces, continuumTraces],
-    );
     const plotData = useMemo(
-        () => [...visibleTraces, ...overlayTraces],
-        [visibleTraces, overlayTraces],
+        () => [...visibleTraces, ...spreadTraces],
+        [visibleTraces, spreadTraces],
     );
 
     // 表示中が比だけ・差だけのときの、縦軸の名前と基準線
@@ -1261,7 +1173,7 @@ export default function App() {
     }, [shownQuantity]);
 
     // スタック中の縦軸は、本数と間隔（と ±1 SD の線）だけで決める。自動にすると、表示範囲の
-    // 外の点や連続体の線に引きずられる。高さは横の範囲に合わせてそろえ直すので、縦の拡大も
+    // 外の点に引きずられる。高さは横の範囲に合わせてそろえ直すので、縦の拡大も
     // 受けない（枠で囲んだ高さと、拡大したあとの高さが合わなくなる）
     const stackRange = useMemo(() => {
         if (!stackEnabled || !visibleIndices.length) return null;
@@ -1353,7 +1265,7 @@ export default function App() {
                 // 図の凡例は、左パネルと同じ順に並べる
                 [
                     ...visibleIndices.map((i) => visibleTraces[i]),
-                    ...overlayTraces,
+                    ...spreadTraces,
                 ],
                 layout,
                 {
@@ -1443,7 +1355,7 @@ export default function App() {
         [
             getPlotEl,
             visibleTraces,
-            overlayTraces,
+            spreadTraces,
             visibleIndices,
             layout,
             xRange,
@@ -1757,17 +1669,6 @@ export default function App() {
                         )}
                     </div>
                     <IconButton
-                        onClick={() => setShowReferences((v) => !v)}
-                        disabled={!presetSelected}
-                        title={
-                            showReferences
-                                ? 'Hide reference spectra'
-                                : 'Reference spectra'
-                        }
-                    >
-                        <ReferenceIcon />
-                    </IconButton>
-                    <IconButton
                         onClick={() => setShowCalculate((v) => !v)}
                         disabled={visibleIndices.length === 0 && !showCalculate}
                         title={
@@ -1777,17 +1678,6 @@ export default function App() {
                         }
                     >
                         <CalculateIcon />
-                    </IconButton>
-                    <IconButton
-                        onClick={() => setShowMeasure((v) => !v)}
-                        disabled={visibleIndices.length === 0 && !showMeasure}
-                        title={
-                            showMeasure
-                                ? 'Hide values at wavelengths'
-                                : 'Values at wavelengths'
-                        }
-                    >
-                        <TableIcon />
                     </IconButton>
                     <IconButton
                         onClick={() => setShowExportDialog(true)}
@@ -2094,18 +1984,9 @@ export default function App() {
                         </div>
                     </div>
 
-                    {showReferences && (
-                        <ReferencePanel
-                            spectra={measuredSpectra}
-                            preset={presetSelected}
-                            onAdd={addReference}
-                            onConfirm={requestConfirm}
-                            onError={reportReferenceError}
-                        />
-                    )}
                     {showCalculate && (
                         <CalculatePanel
-                            spectra={measuredSpectra}
+                            spectra={loadedSpectra}
                             onCombine={combineSpectra}
                             onMean={addMean}
                         />
@@ -2368,19 +2249,6 @@ export default function App() {
                             )}
                         </div>
                     </div>
-                    {showMeasure && (
-                        <MeasurePanel
-                            key={presetSelected}
-                            spectra={measuredSpectra}
-                            preset={presetSelected}
-                            unit={unitOf(xLabel).trim()}
-                            cursorX={dataCoord.x}
-                            onContinua={setContinua}
-                            onNotice={(type, message) =>
-                                setNotice({ type, message, id: Date.now() })
-                            }
-                        />
-                    )}
                 </div>
             </div>
             {showHeaderDialog && (
