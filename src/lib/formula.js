@@ -142,52 +142,72 @@ function evaluate(node, at) {
     }
 }
 
-// 結果が何の量か。縦軸の名前と基準線、入れるグループを決めるのに使う。
-// value は読み込んだ値と同じ量（反射率など）
-function quantityOf(node, spectra) {
-    const of = (n) => quantityOf(n, spectra);
+// 結果が何の量かを、反射率の次数 dim と、係数の合計 weight で追う。
+// A は (1, 1)、A − B は (1, 0)、A / B は (0, 1)、(A − B) / B は (0, 0)、100 × A / B は (0, 100)。
+// どちらでも表せない量（対数など）は null
+const LOADED = {
+    ratio: { dim: 0, weight: 1 },
+    difference: { dim: 1, weight: 0 },
+    other: null,
+};
+
+function kindOf(node, spectra) {
+    const of = (n) => kindOf(n, spectra);
     switch (node.op) {
         case 'number':
-            return 'number';
-        case 'spectrum':
-            return spectra[node.name].meta?.quantity ?? 'value';
+            return { dim: 0, weight: node.value, constant: true };
+        case 'spectrum': {
+            const { quantity } = spectra[node.name].meta ?? {};
+            return quantity ? LOADED[quantity] : { dim: 1, weight: 1 };
+        }
         case 'group':
             return of(node.of);
-        case 'neg':
-        case 'call': {
-            const q = of(node.of);
-            if (q === 'number') return q;
-            return q === 'difference' &&
-                (node.op === 'neg' || node.name === 'abs')
-                ? q
-                : 'other';
+        case 'neg': {
+            const k = of(node.of);
+            return k && { ...k, weight: -k.weight };
         }
-        case '^':
-            return of(node.left) === 'number' && of(node.right) === 'number'
-                ? 'number'
-                : 'other';
+        case 'call': {
+            const k = of(node.of);
+            if (!k?.constant && node.name !== 'abs') return null;
+            return k && { ...k, weight: FUNCTIONS[node.name](k.weight) };
+        }
     }
     const l = of(node.left);
     const r = of(node.right);
-    const physical = (q) => q === 'value' || q === 'difference';
-    const plain = (q) => q === 'number' || q === 'ratio';
-    if (l === 'number' && r === 'number') return 'number';
-    if (node.op === '*') {
-        if (l === 'number' || (l === 'ratio' && physical(r))) return r;
-        if (r === 'number' || (plain(r) && physical(l)) || l === r)
-            return plain(r) ? l : 'other';
-        return 'other';
+    if (!l || !r) return null;
+    const constant = l.constant && r.constant;
+    const weight = OPERATORS[node.op](l.weight, r.weight);
+    switch (node.op) {
+        case '*':
+            return { dim: l.dim + r.dim, weight, constant };
+        case '/':
+            // 差どうしの比は、普通の比と同じに扱う
+            return l.weight === 0 && r.weight === 0
+                ? { dim: l.dim - r.dim, weight: 1 }
+                : { dim: l.dim - r.dim, weight, constant };
+        case '^':
+            return r.constant
+                ? { dim: l.dim * r.weight, weight, constant }
+                : null;
+        default:
+            if (l.dim !== r.dim) return null;
+            // A − 0.9 × B のように、係数をかけて引いたものも差とみなす
+            return node.op === '-' && !constant && l.weight && r.weight
+                ? { dim: l.dim, weight: 0 }
+                : { dim: l.dim, weight, constant };
     }
-    if (node.op === '/') {
-        if (r === 'number' || (r === 'ratio' && physical(l))) return l;
-        return (physical(l) && physical(r)) || (l === 'ratio' && r === 'ratio')
-            ? 'ratio'
-            : 'other';
-    }
-    if (l === 'value' && r === 'value')
-        return node.op === '-' ? 'difference' : 'value';
-    if (physical(l) && physical(r)) return l === r ? l : 'value';
-    return 'other';
+}
+
+// 縦軸の名前と基準線、入れるグループを決める。元と同じ量なら undefined
+function quantityOf(tree, spectra) {
+    const kind = kindOf(tree, spectra);
+    const is = (dim, weight) =>
+        kind?.dim === dim && Math.abs(kind.weight - weight) < 1e-9;
+    if (is(1, 0)) return 'difference';
+    if (is(0, 1)) return 'ratio';
+    return kind?.dim === 1 && Number.isFinite(kind.weight)
+        ? undefined
+        : 'other';
 }
 
 // spectra は { A: { x, y, meta }, … }。範囲が重ならなければ null
@@ -202,10 +222,5 @@ export function calculate({ tree, names }, spectra) {
         const v = evaluate(tree, at);
         return Number.isFinite(v) ? v : Number.NaN;
     });
-    const quantity = quantityOf(tree, spectra);
-    return {
-        x: grid.x,
-        y,
-        quantity: quantity === 'value' ? undefined : quantity,
-    };
+    return { x: grid.x, y, quantity: quantityOf(tree, spectra) };
 }

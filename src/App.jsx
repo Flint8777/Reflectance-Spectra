@@ -5,7 +5,7 @@ import { CalculatorPanel } from './components/CalculatorPanel.jsx';
 import {
     BulkUnitDialog,
     ConfirmDialog,
-    ExportDialog,
+    cleanIpcErrorMessage,
     HeaderSelectDialog,
     InitialPresetDialog,
     LabelSettingDialog,
@@ -13,6 +13,7 @@ import {
     NoticeBanner,
     UpdateDialog,
 } from './components/dialogs.jsx';
+import { ExportDialog } from './components/ExportDialog.jsx';
 import {
     AddFileIcon,
     ArrowDownIcon,
@@ -34,8 +35,10 @@ import {
 import { EditableName, GroupRename, StackPanel } from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
+import { useStoredState } from './hooks/useStoredState.js';
 import { useUpdater } from './hooks/useUpdater.js';
 import { meanAndSpread, spreadLines } from './lib/derive.js';
+import { FIGURE_DEFAULTS } from './lib/figure.js';
 import { isOpusExtension, loadFile } from './lib/fileLoaders.js';
 import { groupLegendFiles } from './lib/legendOrder.js';
 import {
@@ -45,11 +48,7 @@ import {
     scaleToUnitInRange,
     scaleToUnitInView,
 } from './lib/normalization.js';
-import {
-    buildExportFigure,
-    minorDtick,
-    pickLegendPlacement,
-} from './lib/plotLayout.js';
+import { figureFile, renderFigure } from './lib/renderFigure.js';
 
 // Vite v8 (Rolldown) が CJS の `__esModule: true` を unwrap せず default 経由で
 // `{ default: fn }` を返すため、`.default` フォールバックで実体を取り出す。
@@ -186,6 +185,10 @@ export default function App() {
     const [stackEnabled, setStackEnabled] = useState(false);
     const [stackGap, setStackGap] = useState(0);
     const [showExportDialog, setShowExportDialog] = useState(false);
+    const [savedFigure, setSavedFigure] = useStoredState(
+        'figureSettings',
+        FIGURE_DEFAULTS,
+    );
     const [showCalculate, setShowCalculate] = useState(false);
 
     // アップデート関連
@@ -1162,9 +1165,9 @@ export default function App() {
         return { x: xv, y: yv };
     }, [cross, getPlotEl]);
 
+    const quantity = shownQuantity ? shownQuantity.label(yLabel) : yLabel;
     const displayYLabel = useMemo(() => {
         // スタックは 1 本ずつ高さをそろえ直すので、規格化の違いは残らない
-        const quantity = shownQuantity ? shownQuantity.label(yLabel) : yLabel;
         if (stackEnabled) return `${quantity} [Stacked]`;
         let base = quantity;
         if (normalizationMode === 'wavelength')
@@ -1182,8 +1185,7 @@ export default function App() {
         }
         return base;
     }, [
-        yLabel,
-        shownQuantity,
+        quantity,
         normalizationMode,
         normalizationWavelength,
         normalizationMaxScope,
@@ -1219,6 +1221,13 @@ export default function App() {
             ? undefined
             : shownQuantity?.baseline;
 
+    // 自動の範囲でも、今描いてある範囲を渡す。空のまま渡すと、軸の名前だけを変えたときに
+    // plotly が範囲を計算し直さず、内部の範囲が既定値（-1〜6）に戻る
+    const drawnRange = useCallback(
+        (axis) => getPlotEl()?._fullLayout?.[axis]?.range.slice(),
+        [getPlotEl],
+    );
+
     const layout = useMemo(
         () => ({
             shapes:
@@ -1245,14 +1254,14 @@ export default function App() {
             xaxis: {
                 title: { text: xLabel, font: { size: 14 } },
                 autorange: xRange == null,
-                range: xRange ?? undefined,
+                range: xRange ?? drawnRange('xaxis'),
                 exponentformat: 'none',
                 showexponent: 'none',
             },
             yaxis: {
                 title: { text: displayYLabel, font: { size: 14 } },
                 autorange: shownYRange == null,
-                range: shownYRange ?? undefined,
+                range: shownYRange ?? drawnRange('yaxis'),
                 fixedrange: stackEnabled,
                 exponentformat: 'none',
                 showexponent: 'none',
@@ -1262,7 +1271,15 @@ export default function App() {
             hovermode: false,
             dragmode: 'zoom',
         }),
-        [xRange, shownYRange, xLabel, displayYLabel, stackEnabled, baseline],
+        [
+            xRange,
+            shownYRange,
+            xLabel,
+            displayYLabel,
+            stackEnabled,
+            baseline,
+            drawnRange,
+        ],
     );
 
     const config = useMemo(
@@ -1279,113 +1296,53 @@ export default function App() {
         [],
     );
 
-    const exportFigure = useCallback(
-        async (format, scale) => {
-            const gd = getPlotEl();
-            const width = Math.round(gd?.clientWidth || 1200);
-            const height = Math.round(gd?.clientHeight || 800);
-            const full = gd?._fullLayout;
-            const { data, layout: exportLayout } = buildExportFigure(
-                // 図の凡例は、左パネルと同じ順に並べる
-                [
-                    ...visibleIndices.map((i) => visibleTraces[i]),
-                    ...spreadTraces,
-                ],
-                layout,
-                {
-                    xRange: full?.xaxis?.range ?? xRange,
-                    yRange: full?.yaxis?.range ?? yRange,
-                },
-            );
-            const stamp = new Date()
-                .toISOString()
-                .slice(0, 16)
-                .replace(/[-:]/g, '')
-                .replace('T', '-');
-            // 画面外に SVG レンダラのグラフを起こしてから書き出す
-            const holder = document.createElement('div');
-            holder.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:${height}px;`;
-            document.body.appendChild(holder);
-            try {
-                await Plotly.newPlot(holder, data, exportLayout, {
-                    staticPlot: true,
-                });
-                // dtick も凡例の実寸も、一度描くまで決まらない
-                const f = holder._fullLayout;
-                const update = {};
-                for (const ax of ['xaxis', 'yaxis']) {
-                    const a = f?.[ax];
-                    if (!a || a.ticks === '') continue;
-                    const md = minorDtick(a.dtick);
-                    update[`${ax}.minor.ticks`] =
-                        md === undefined ? '' : 'outside';
-                    if (md !== undefined) update[`${ax}.minor.dtick`] = md;
-                }
-                if (exportLayout.showlegend && f?.legend) {
-                    const plotW = f.xaxis?._length || width;
-                    const plotH = f.yaxis?._length || height;
-                    const legendH = Math.min(
-                        f.legend._height ?? 0,
-                        f.legend._maxHeight ?? Number.POSITIVE_INFINITY,
-                    );
-                    const place = pickLegendPlacement(data, {
-                        xRange: f.xaxis?.range,
-                        yRange: f.yaxis?.range,
-                        boxW: (f.legend._width ?? 0) / plotW,
-                        boxH: legendH / plotH,
-                        aspect: plotW / plotH,
-                    });
-                    if (place.clear) {
-                        update['legend.orientation'] = 'v';
-                        update['legend.x'] = place.x;
-                        update['legend.y'] = place.y;
-                        update['legend.xanchor'] = place.xanchor;
-                        update['legend.yanchor'] = place.yanchor;
-                    } else {
-                        // 中に置ける空きが無い図（スタック・密なズーム）は
-                        // プロットの上へ横並びで逃がす。幅は削られない
-                        update['legend.orientation'] = 'h';
-                        update['legend.x'] = 0;
-                        update['legend.y'] = 1.02;
-                        update['legend.xanchor'] = 'left';
-                        update['legend.yanchor'] = 'bottom';
-                        update['legend.borderwidth'] = 0;
-                    }
-                }
-                await Plotly.relayout(holder, update);
-                await Plotly.downloadImage(holder, {
-                    format,
-                    width,
-                    height,
-                    scale,
-                    filename: `spectra_${stamp}`,
-                });
-                setNotice({
-                    type: 'info',
-                    message: `Exported as ${format.toUpperCase()}`,
-                    id: Date.now(),
-                });
-            } catch (err) {
-                setNotice({
-                    type: 'error',
-                    message: `Export failed: ${err.message}`,
-                    id: Date.now(),
-                });
-            } finally {
-                Plotly.purge(holder);
-                holder.remove();
-            }
-        },
-        [
-            getPlotEl,
-            visibleTraces,
-            spreadTraces,
-            visibleIndices,
-            layout,
-            xRange,
-            yRange,
-        ],
-    );
+    // 書き出しと、そのプレビューに使う図。今の表示範囲のまま描く
+    const drawFigure = (settings) => {
+        const full = getPlotEl()._fullLayout;
+        // 論文の軸の名前には、規格化のしかたまでは書かない
+        let yTitle = quantity;
+        if (stackEnabled) yTitle = `Normalized ${quantity} (offset)`;
+        else if (normalizationMode !== 'none')
+            yTitle = `Normalized ${quantity}`;
+        return renderFigure(
+            // 図の凡例は、左パネルと同じ順に並べる
+            [...visibleIndices.map((i) => visibleTraces[i]), ...spreadTraces],
+            {
+                ...layout,
+                yaxis: { ...layout.yaxis, title: { text: yTitle } },
+            },
+            { xRange: full.xaxis.range, yRange: full.yaxis.range },
+            settings,
+        );
+    };
+
+    const exportFigure = async (settings) => {
+        const stamp = new Date()
+            .toISOString()
+            .slice(0, 16)
+            .replace(/[-:]/g, '')
+            .replace('T', '-');
+        try {
+            const file = await figureFile(await drawFigure(settings), settings);
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(file);
+            link.download = `spectra_${stamp}.${settings.format}`;
+            link.click();
+            // 保存先を選んでいる間に消さない
+            setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+            setNotice({
+                type: 'info',
+                message: `Exported as ${settings.format.toUpperCase()}`,
+                id: Date.now(),
+            });
+        } catch (err) {
+            setNotice({
+                type: 'error',
+                message: `Export failed: ${cleanIpcErrorMessage(err)}`,
+                id: Date.now(),
+            });
+        }
+    };
 
     const selectHeader = useCallback((h) => {
         setXLabel(h.xLabel);
@@ -1709,7 +1666,7 @@ export default function App() {
                         title={
                             visibleIndices.length === 0
                                 ? 'Export figure - no visible spectra'
-                                : 'Export figure (SVG / PNG)'
+                                : 'Export figure'
                         }
                     >
                         <ExportIcon />
@@ -2331,6 +2288,10 @@ export default function App() {
             )}
             {showExportDialog && (
                 <ExportDialog
+                    figure={{ ...FIGURE_DEFAULTS, ...savedFigure }}
+                    onChange={setSavedFigure}
+                    render={drawFigure}
+                    canPdf={Boolean(window.electronAPI?.figureToPdf)}
                     onExport={exportFigure}
                     onClose={() => setShowExportDialog(false)}
                 />

@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.on('open-files', handler);
         return () => ipcRenderer.removeListener('open-files', handler);
     },
+    figureToPdf: (figure) => ipcRenderer.invoke('figure-to-pdf', figure),
     getPlatform: () => ipcRenderer.invoke('get-platform'),
     quitApp: () => ipcRenderer.invoke('quit-app'),
 });

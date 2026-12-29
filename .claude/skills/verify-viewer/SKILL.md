@@ -65,7 +65,7 @@ node $V doctor
 手がかりは画面の文字と `title`（アイコンだけのボタンは `title` が名前）。よく使うもの:
 
 - Data Type: `.datatype-icon-btn --text "Reflectance Spectra"`（ほか `XRD Pattern`・`Temperature Profile`・`Auto`）
-- ツールバー: `button[title="Add Files"]`・`button[title="Unload All"]`・`button[title="Normalize spectra"]`・`button[title="Stack display"]`・`button[title="Export figure (SVG / PNG)"]`・`button[title="Axis Labels"]`・`button[title="Reset Zoom"]`。title は状態で変わる（例: 規格化中は `Active: Max (in view)`）ので、`state` の `toolbar` で今の title を見てから押す
+- ツールバー: `button[title="Add Files"]`・`button[title="Unload All"]`・`button[title="Normalize spectra"]`・`button[title="Stack display"]`・`button[title="Export figure"]`・`button[title="Axis Labels"]`・`button[title="Reset Zoom"]`。title は状態で変わる（例: 規格化中は `Active: Max (in view)`）ので、`state` の `toolbar` で今の title を見てから押す
 - ダイアログ: `.dialog-box h3` が題、`.dialog-box .apply-btn`・`.cancel-btn`・`.danger-btn`
 - 凡例: `.legend-scroll .legend-item`、その中の `input[type=checkbox]`・`.unload-btn`・`.color-box`
 - 通知: `.notice-message`・`.notice-action`（Undo）

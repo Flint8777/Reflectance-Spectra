@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process');
 const { autoUpdater } = require('electron-updater');
 const { filePathsFromArgv } = require('./argvFiles.cjs');
 const { isAllowedExternalUrl } = require('./externalUrl.cjs');
+const { figureToPdf } = require('./figurePdf.cjs');
 const { OpenFileQueue } = require('./openFileQueue.cjs');
 const {
     isAllowedDownloadUrl,
@@ -325,6 +326,36 @@ ipcMain.handle('quit-app', () => {
 
 // 起動時に渡されたファイルを renderer が取りに来る（購読の取りこぼしを防ぐ）
 ipcMain.handle('take-pending-files', () => openFileQueue.take());
+
+// 図を PDF にするための見えないページ。本体とは別のセッションで、JavaScript は動かさない
+async function loadFigurePage(html) {
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'figure-'));
+    const win = new BrowserWindow({
+        show: false,
+        webPreferences: {
+            sandbox: true,
+            javascript: false,
+            partition: 'figure-pdf',
+        },
+    });
+    const close = () => {
+        win.destroy();
+        fs.rmSync(dir, { recursive: true, force: true });
+    };
+    try {
+        const file = path.join(dir, 'figure.html');
+        await fs.promises.writeFile(file, html);
+        await win.loadFile(file);
+    } catch (err) {
+        close();
+        throw err;
+    }
+    return { webContents: win.webContents, close };
+}
+
+ipcMain.handle('figure-to-pdf', (_event, figure) =>
+    figureToPdf(figure, loadFigurePage),
+);
 
 ipcMain.handle('open-external', (_event, url) => {
     // 本リポジトリ配下の https URL 以外は拒否（file:// や cmd:、別リポジトリの混入防御）

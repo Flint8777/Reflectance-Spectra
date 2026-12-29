@@ -65,7 +65,13 @@ describe('式の計算', () => {
 describe('結果の量', () => {
     it.each([
         ['A / B', 'ratio'],
-        ['(A - B) / B', 'ratio'],
+        ['(A - B) / B', 'other'],
+        ['100 * A / B', 'other'],
+        ['(A + B) / 2 / C', 'ratio'],
+        ['(A + B) / (2 * C)', 'ratio'],
+        ['(A - B) / (C - B)', 'ratio'],
+        ['A * (B / C)', undefined],
+        ['A - B + C', undefined],
         ['A - B', 'difference'],
         ['A - B * 0.9', 'difference'],
         ['(A + B) / 2', undefined],

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { FIGURE_DEFAULTS, ptToPx } from '../lib/figure.js';
 import {
     buildExportFigure,
     minorDtick,
@@ -304,32 +305,63 @@ describe('buildExportFigure', () => {
         expect(out.legend.bgcolor).toBe('#ffffff');
     });
 
-    it('showLegend: false のとき凡例を出さない', () => {
-        const { layout: out } = buildExportFigure(traces, layout, {
-            showLegend: false,
+    const withFigure = (patch) =>
+        buildExportFigure(traces, layout, {
+            figure: { ...FIGURE_DEFAULTS, ...patch },
         });
-        expect(out.showlegend).toBe(false);
+
+    it('凡例は、消すことも右の外に出すこともできる', () => {
+        expect(withFigure({ legend: 'none' }).layout.showlegend).toBe(false);
+        const { legend } = withFigure({ legend: 'right' }).layout;
+        expect(legend.x).toBeGreaterThan(1);
+        expect(legend.xanchor).toBe('left');
     });
 
-    it('縦横の軸線を描き、左下で終わる L 字にする', () => {
-        const { layout: out } = buildExportFigure(traces, layout);
-        for (const ax of [out.xaxis, out.yaxis]) {
-            expect(ax.showline).toBe(true);
-            expect(ax.mirror).toBe(false);
+    it('文字と線は、紙の上の pt で決まる', () => {
+        const { data, layout: out } = withFigure({
+            fontSize: 8,
+            lineWidth: 0.75,
+        });
+        expect(out.xaxis.title.font.size).toBeCloseTo(ptToPx(8));
+        expect(out.xaxis.tickfont.size).toBeLessThan(ptToPx(8));
+        expect(data[0].line.width).toBeCloseTo(1);
+        expect(data[0].line.simplify).toBe(false);
+    });
+
+    it('± 1 SD の細い線は、ほかの線との太さの比を保つ', () => {
+        const thin = { ...traces[0], line: { width: 0.75, color: 'red' } };
+        const { data } = buildExportFigure([traces[0], thin], layout);
+        expect(data[1].line.width).toBeCloseTo(data[0].line.width / 2);
+        expect(data[1].line.color).toBe('red');
+    });
+
+    it('軸・目盛り・文字は黒', () => {
+        const { layout: out } = withFigure({});
+        expect(out.font.color).toBe('#000000');
+        for (const ax of [out.xaxis, out.yaxis])
+            for (const color of [
+                ax.linecolor,
+                ax.tickcolor,
+                ax.tickfont.color,
+                ax.title.font.color,
+            ])
+                expect(color).toBe('#000000');
+    });
+
+    it('枠は 4 辺が既定で、左と下だけにもできる', () => {
+        for (const [frame, mirror] of [
+            ['box', true],
+            ['open', false],
+        ]) {
+            const { layout: out } = withFigure({ frame });
+            for (const ax of [out.xaxis, out.yaxis]) {
+                expect(ax.showline).toBe(true);
+                expect(ax.mirror).toBe(mirror);
+            }
+            expect(out.xaxis.side).toBe('bottom');
+            expect(out.yaxis.side).toBe('left');
+            expect(out.xaxis.linewidth).toBe(out.yaxis.linewidth);
         }
-        expect(out.xaxis.side).toBe('bottom');
-        expect(out.yaxis.side).toBe('left');
-        expect(out.xaxis.linewidth).toBe(out.yaxis.linewidth);
-    });
-
-    it('画面 layout に mirror:true があっても書き出しは L 字のまま', () => {
-        const framed = {
-            ...layout,
-            xaxis: { ...layout.xaxis, mirror: true },
-        };
-        expect(buildExportFigure(traces, framed).layout.xaxis.mirror).toBe(
-            false,
-        );
     });
 
     it('グリッド線とゼロ線を両方消す', () => {
