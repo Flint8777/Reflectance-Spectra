@@ -1,7 +1,7 @@
-// 複数のスペクトルから新しいスペクトルを作る純粋関数（比・差・平均）
+// 複数のスペクトルから新しいスペクトルを作る純粋関数。式の計算は formula.js
 // スペクトルは { x, y }。結果は 1 本目の点の並びのままで、全部のデータがそろう範囲だけを持つ
 
-export function ascending({ x, y }) {
+function ascending({ x, y }) {
     const order = [];
     let sorted = true;
     for (let i = 0; i < x.length; i++) {
@@ -59,7 +59,7 @@ function valueAt(s, v) {
 
 // 1 本目の x にそろえる。区間の数が同じなら、同じ順番の区間どうしを対応させる。
 // 重なる範囲に 2 点以上なければ null
-function onCommonGrid(spectra) {
+export function onCommonGrid(spectra) {
     const sorted = spectra.map(ascending);
     if (sorted.some((s) => !s.x.length)) return null;
     const lo = Math.max(...sorted.map((s) => s.x[0]));
@@ -86,17 +86,6 @@ function onCommonGrid(spectra) {
         });
     });
     return { x: kept.map((i) => first.x[i]), ys };
-}
-
-export function combine(a, b, quantity) {
-    const grid = onCommonGrid([a, b]);
-    if (!grid) return null;
-    const [ya, yb] = grid.ys;
-    const y =
-        quantity === 'ratio'
-            ? ya.map((v, i) => (yb[i] === 0 ? Number.NaN : v / yb[i]))
-            : ya.map((v, i) => v - yb[i]);
-    return { x: grid.x, y };
 }
 
 // sd は標本標準偏差（n − 1 で割る）

@@ -1,6 +1,7 @@
 import PlotlyDefault from 'plotly.js-dist-min';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import createPlotlyComponentDefault from 'react-plotly.js/factory';
+import { CalculatorPanel } from './components/CalculatorPanel.jsx';
 import {
     BulkUnitDialog,
     ConfirmDialog,
@@ -30,16 +31,11 @@ import {
     UpdateIcon,
     ZoomResetIcon,
 } from './components/icons.jsx';
-import {
-    CalculatePanel,
-    EditableName,
-    GroupRename,
-    StackPanel,
-} from './components/panels.jsx';
+import { EditableName, GroupRename, StackPanel } from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
 import { useUpdater } from './hooks/useUpdater.js';
-import { combine, meanAndSpread, spreadLines } from './lib/derive.js';
+import { meanAndSpread, spreadLines } from './lib/derive.js';
 import { isOpusExtension, loadFile } from './lib/fileLoaders.js';
 import { groupLegendFiles } from './lib/legendOrder.js';
 import {
@@ -76,19 +72,21 @@ const unitOf = (label) => {
     return m ? ` ${m[1]}` : '';
 };
 
-// 比と差は元のスペクトルと縦軸の意味が違うので、専用のグループに入れて名前と基準線を付ける
+// 計算の結果は、元のスペクトルと縦軸の意味が違えば専用のグループに入れ、名前と基準線を付ける
 const QUANTITIES = {
     ratio: {
         group: 'Ratio',
-        sign: '/',
         baseline: 1,
         label: () => 'Ratio',
     },
     difference: {
         group: 'Difference',
-        sign: '−',
         baseline: 0,
         label: (yLabel) => `Difference in ${yLabel}`,
+    },
+    other: {
+        group: 'Calculated',
+        label: () => 'Calculated',
     },
 };
 
@@ -779,25 +777,51 @@ export default function App() {
             id: Date.now(),
         });
 
-    const combineSpectra = (quantity, targets, b) => {
-        const { group, sign } = QUANTITIES[quantity];
-        const results = targets.map((a) => ({
-            name: `${a.name} ${sign} ${b.name}`,
-            color: a.color,
-            meta: { quantity },
-            ...combine(a, b, quantity),
-        }));
+    // 計算機の結果を足す。results は同じ式から作ったので、量はどれも同じ
+    const addResults = (results) => {
         const made = results.filter((r) => r.x);
         if (made.length < results.length)
             noOverlap(results.filter((r) => !r.x).map((r) => r.name));
         if (!made.length) return;
+        if (made.every((r) => r.y.every(Number.isNaN))) {
+            setNotice({
+                type: 'warning',
+                message: `No values: ${made.map((r) => r.name).join(', ')}`,
+                id: Date.now(),
+            });
+            return;
+        }
+        const { quantity } = made[0];
+        if (!quantity) {
+            addSpectra(
+                made.map((r) => ({ ...r, color: takeColor(activeGroupId) })),
+                activeGroupId,
+            );
+            return;
+        }
+        const { group } = QUANTITIES[quantity];
+        const items = made.map((r) => ({ ...r, meta: { quantity } }));
         // グループが無ければ、元のスペクトルを入れるグループを先に作る
         const first = nextGroupNumber();
         if (activeGroupId === null) addGroup();
         const groupId =
             groups.find((g) => g.name === group)?.id ??
             addGroup(group, activeGroupId === null ? first + 1 : first);
-        addSpectra(made, groupId);
+        const used = new Set(
+            entries
+                .filter((en) => en.groupId === groupId)
+                .map((en) => en.trace.line.color),
+        );
+        // 同じスペクトルから続けて計算しても、線の色が重ならないようにする
+        const freshColor = () => {
+            const free = palette.find((c) => !used.has(c));
+            return free ?? takeColor(groupId);
+        };
+        for (const item of items) {
+            if (used.has(item.color)) item.color = freshColor();
+            used.add(item.color);
+        }
+        addSpectra(items, groupId);
         setActiveGroupId(groupId);
         setYRange(null);
     };
@@ -1985,9 +2009,10 @@ export default function App() {
                     </div>
 
                     {showCalculate && (
-                        <CalculatePanel
+                        <CalculatorPanel
                             spectra={loadedSpectra}
-                            onCombine={combineSpectra}
+                            groupId={activeGroupId}
+                            onResults={addResults}
                             onMean={addMean}
                         />
                     )}
