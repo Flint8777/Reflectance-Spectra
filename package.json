@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
+    "fflate": "0.8.4",
     "papaparse": "^5.7.2",
     "plotly.js-dist-min": "^4.4.0",
     "react": "^19.3.1",

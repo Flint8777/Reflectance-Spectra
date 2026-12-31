@@ -55,7 +55,7 @@ function Choice({ label, name, options, value, onChange }) {
     );
 }
 
-// render(figure) は、書き出すものと同じ SVG を返す
+// render(figure) は、PNG・PDF・SVG で書き出すものと同じ SVG を返す
 export function ExportDialog({
     figure,
     onChange,
@@ -179,6 +179,7 @@ export function ExportDialog({
                                 ['png', `PNG (${PNG_DPI} dpi)`],
                                 ...(canPdf ? [['pdf', 'PDF']] : []),
                                 ['svg', 'SVG'],
+                                ['python', 'Python (matplotlib)'],
                             ]}
                             value={format}
                             onChange={(next) => set({ format: next })}

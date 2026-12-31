@@ -21,6 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/lib/plotLayout.js` — `minorDtick` / `pickLegendPlacement`（凡例配置）/ `buildExportFigure`（書き出す図の書式。黒い軸・4 辺の枠・Arial）
 - `src/lib/figure.js` — 書き出す図の寸法（mm・pt）と既定値、線の間引き（`thinForPrint`。plotly の `line.simplify` は点の多い線を角ばらせるので使わない）、SVG の mm 化、PNG の dpi
 - `src/lib/renderFigure.js` / `src/components/ExportDialog.jsx` — 書き出しとプレビュー。どちらも `renderFigure` の SVG から作るので、見たものがそのまま出る。PDF は `electron/figurePdf.cjs`（JavaScript を切った見えないウィンドウの `printToPDF`）で作り、Electron の外では選べない
+- `src/lib/matplotlibFigure.js` — 形式 Python の書き出し。同じ図を matplotlib で描く `.py` と、間引く前の全部の点の `.csv` を ZIP にする（アプリは Python を動かさない）。目盛りの間隔と凡例の位置は `pythonFigureFile`（`renderFigure.js`）が描いた図から読んで渡す。図の書式を `buildExportFigure` で変えたら、スクリプト側の線や目盛りの太さも合わせる
 - `src/lib/fileLoaders.js` — 1 ファイル → トレース素データの変換（形式判定・OPUS の絞り込み・単位換算）
 - `src/lib/textParsers.js` — テキスト形式のパーサ（`parseDPT` / `parseWhitespaceSeparated` / `isRelabTabFile` / `extractRelabMeta` / `parseRelabTab`）
 - `src/components/icons.jsx` — `IconButton` と SVG アイコン

@@ -48,7 +48,11 @@ import {
     scaleToUnitInRange,
     scaleToUnitInView,
 } from './lib/normalization.js';
-import { figureFile, renderFigure } from './lib/renderFigure.js';
+import {
+    figureFile,
+    pythonFigureFile,
+    renderFigure,
+} from './lib/renderFigure.js';
 
 // Vite v8 (Rolldown) が CJS の `__esModule: true` を unwrap せず default 経由で
 // `{ default: fn }` を返すため、`.default` フォールバックで実体を取り出す。
@@ -1297,14 +1301,14 @@ export default function App() {
     );
 
     // 書き出しと、そのプレビューに使う図。今の表示範囲のまま描く
-    const drawFigure = (settings) => {
+    const figureContents = () => {
         const full = getPlotEl()._fullLayout;
         // 論文の軸の名前には、規格化のしかたまでは書かない
         let yTitle = quantity;
         if (stackEnabled) yTitle = `Normalized ${quantity} (offset)`;
         else if (normalizationMode !== 'none')
             yTitle = `Normalized ${quantity}`;
-        return renderFigure(
+        return [
             // 図の凡例は、左パネルと同じ順に並べる
             [...visibleIndices.map((i) => visibleTraces[i]), ...spreadTraces],
             {
@@ -1312,9 +1316,10 @@ export default function App() {
                 yaxis: { ...layout.yaxis, title: { text: yTitle } },
             },
             { xRange: full.xaxis.range, yRange: full.yaxis.range },
-            settings,
-        );
+        ];
     };
+    const drawFigure = (settings) =>
+        renderFigure(...figureContents(), settings);
 
     const exportFigure = async (settings) => {
         const stamp = new Date()
@@ -1322,17 +1327,23 @@ export default function App() {
             .slice(0, 16)
             .replace(/[-:]/g, '')
             .replace('T', '-');
+        const name = `spectra_${stamp}`;
+        const python = settings.format === 'python';
         try {
-            const file = await figureFile(await drawFigure(settings), settings);
+            const file = python
+                ? await pythonFigureFile(...figureContents(), settings, name)
+                : await figureFile(await drawFigure(settings), settings);
             const link = document.createElement('a');
             link.href = URL.createObjectURL(file);
-            link.download = `spectra_${stamp}.${settings.format}`;
+            link.download = `${name}.${python ? 'zip' : settings.format}`;
             link.click();
             // 保存先を選んでいる間に消さない
             setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
             setNotice({
                 type: 'info',
-                message: `Exported as ${settings.format.toUpperCase()}`,
+                message: python
+                    ? 'Exported as Python script and data (ZIP)'
+                    : `Exported as ${settings.format.toUpperCase()}`,
                 id: Date.now(),
             });
         } catch (err) {

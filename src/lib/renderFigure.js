@@ -6,6 +6,7 @@ import {
     thinForPrint,
     withPngDpi,
 } from './figure.js';
+import { matplotlibZip } from './matplotlibFigure.js';
 import {
     buildExportFigure,
     minorDtick,
@@ -56,8 +57,8 @@ function measuredUpdate(full, data, figure) {
     return update;
 }
 
-// 紙の上の大きさ（mm）の SVG を返す。プレビューと 3 つの形式は、どれもこの SVG から作る
-export async function renderFigure(traces, layout, ranges, figure) {
+// 画面の外に紙の上の大きさで描き、描いた要素を use に渡す
+async function withDrawnFigure(traces, layout, ranges, figure, use) {
     const width = Math.round(mmToPx(figure.width));
     const height = Math.round(mmToPx(figure.height));
     const built = buildExportFigure(
@@ -79,17 +80,65 @@ export async function renderFigure(traces, layout, ranges, figure) {
             holder,
             measuredUpdate(holder._fullLayout, built.data, figure),
         );
-        const svg = await Plotly.toImage(holder, {
-            format: 'svg',
-            width,
-            height,
-            imageDataOnly: true,
-        });
-        return resizeSvg(svg, figure.width, figure.height, 'mm');
+        return await use(holder, { width, height });
     } finally {
         Plotly.purge(holder);
         holder.remove();
     }
+}
+
+// 紙の上の大きさ（mm）の SVG を返す。プレビューと PNG・PDF・SVG は、どれもこの SVG から作る
+export function renderFigure(traces, layout, ranges, figure) {
+    return withDrawnFigure(
+        traces,
+        layout,
+        ranges,
+        figure,
+        async (holder, size) => {
+            const svg = await Plotly.toImage(holder, {
+                format: 'svg',
+                ...size,
+                imageDataOnly: true,
+            });
+            return resizeSvg(svg, figure.width, figure.height, 'mm');
+        },
+    );
+}
+
+// 1 行に並んだ凡例の項目の数。plotly は枠の上に出した凡例を、幅に合わせて折り返す
+function legendColumns(holder) {
+    const perRow = new Map();
+    for (const item of holder.querySelectorAll('.legend .traces')) {
+        const y = /,\s*([-\d.]+)/.exec(item.getAttribute('transform'))?.[1];
+        perRow.set(y, (perRow.get(y) ?? 0) + 1);
+    }
+    return Math.max(1, ...perRow.values());
+}
+
+// 同じ図を matplotlib で描くスクリプトとデータの ZIP。
+// 目盛りの間隔と凡例の位置は、描いた図から読んでプレビューとそろえる
+export function pythonFigureFile(traces, layout, ranges, figure, name) {
+    return withDrawnFigure(traces, layout, ranges, figure, (holder) => {
+        const full = holder._fullLayout;
+        const built = buildExportFigure(traces, layout, { ...ranges, figure });
+        const axis = (key) => ({
+            title: built.layout[key].title.text,
+            range: built.layout[key].range,
+            dtick: full[key].ticks === '' ? undefined : full[key].dtick,
+            minorDtick: minorDtick(full[key].dtick),
+        });
+        const drawn = {
+            data: built.data,
+            xaxis: axis('xaxis'),
+            yaxis: axis('yaxis'),
+            baselines: built.layout.shapes.map((shape) => shape.y0),
+            legend: full.legend,
+            legendColumns: legendColumns(holder),
+        };
+        return new Blob([matplotlibZip(drawn, figure, name)], {
+            type: 'application/zip',
+        });
+    });
 }
 
 async function svgToPng(svg, { width, height }) {

@@ -5,6 +5,7 @@ import {
     screen,
     waitFor,
 } from '@testing-library/react';
+import { strFromU8, unzipSync } from 'fflate';
 import Plotly from 'plotly.js-dist-min';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
@@ -106,6 +107,46 @@ describe('書き出す図の凡例', () => {
         const [, data, layout] = Plotly.newPlot.mock.calls[0];
         expect(data.map((t) => t.name)).toEqual(['First', 'c.dpt']);
         expect(layout.yaxis.title.text).toBe('Normalized Reflectance (offset)');
+    });
+
+    it('Python では、画面の順と名前のスクリプトと、間引かないデータを保存する', async () => {
+        await load('a.dpt', 'b.dpt');
+        const input = startRename('a.dpt');
+        fireEvent.change(input, { target: { value: 'H<sub>2</sub>O' } });
+        fireEvent.blur(input);
+        const axis = { ticks: 'outside', dtick: 0.5, range: [1, 3] };
+        const drawn = {
+            xaxis: axis,
+            yaxis: axis,
+            legend: { orientation: 'h', x: 0, y: 1.02 },
+        };
+        screen.getByTestId('plotly-mock')._fullLayout = drawn;
+        Plotly.newPlot = vi.fn(async (el) => {
+            el._fullLayout = drawn;
+        });
+        Plotly.relayout = vi.fn(async () => {});
+        Plotly.toImage = vi.fn(async () => '<svg width="9" height="9"></svg>');
+        Plotly.purge = vi.fn();
+        const saved = vi.spyOn(URL, 'createObjectURL');
+        fireEvent.click(screen.getByTitle(/Export figure/));
+        fireEvent.click(screen.getByLabelText(/Python/));
+        await act(async () => {
+            fireEvent.click(screen.getByText('Export'));
+        });
+        expect(document.querySelector('.notice-message').textContent).toBe(
+            'Exported as Python script and data (ZIP)',
+        );
+        const zip = saved.mock.calls.at(-1)[0];
+        const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+        const [script, csv] = Object.keys(files);
+        expect(csv).toBe(script.replace(/\.py$/, '.csv'));
+        const py = strFromU8(files[script]);
+        expect(py.indexOf('H$_{')).toBeLessThan(py.indexOf('"b.dpt"'));
+        expect(py).toContain('X_TICKS = (0.5, 0.1)');
+        expect(strFromU8(files[csv]).split('\n').slice(1, 3)).toEqual([
+            '1,0.1,1,0.1',
+            '2,0.2,2,0.2',
+        ]);
     });
 });
 
