@@ -18,16 +18,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/App.jsx` — Reactアプリ本体の単一の大きなコンポーネント（約2750行）。ファイル読み込みの振り分け・状態管理・UI描画を持つ。純粋関数や部品は下記モジュールに分けてある
 - `src/constants.js` — `palette`（トレース色）と `PRESET_LABELS`
 - `src/lib/normalization.js` — 規格化・スケーリングの純粋関数
-- `src/lib/plotLayout.js` — `minorDtick` / `pickLegendPlacement`（凡例配置）/ `buildExportFigure`（エクスポート用フィギュア）
+- `src/lib/plotLayout.js` — `minorDtick` / `pickLegendPlacement`（凡例配置）/ `buildExportFigure`（書き出す図の書式。黒い軸・4 辺の枠・Arial）
+- `src/lib/figure.js` — 書き出す図の寸法（mm・pt）と既定値、線の間引き（`thinForPrint`。plotly の `line.simplify` は点の多い線を角ばらせるので使わない）、SVG の mm 化、PNG の dpi
+- `src/lib/renderFigure.js` / `src/components/ExportDialog.jsx` — 書き出しとプレビュー。どちらも `renderFigure` の SVG から作るので、見たものがそのまま出る。PDF は `electron/figurePdf.cjs`（JavaScript を切った見えないウィンドウの `printToPDF`）で作り、Electron の外では選べない
+- `src/lib/matplotlibFigure.js` — 形式 Python の書き出し。同じ図を matplotlib で描く `.py` と、間引く前の全部の点の `.csv` を ZIP にする（アプリは Python を動かさない）。目盛りの間隔と凡例の位置は `pythonFigureFile`（`renderFigure.js`）が描いた図から読んで渡す。図の書式を `buildExportFigure` で変えたら、スクリプト側の線や目盛りの太さも合わせる
 - `src/lib/fileLoaders.js` — 1 ファイル → トレース素データの変換（形式判定・OPUS の絞り込み・単位換算）
 - `src/lib/textParsers.js` — テキスト形式のパーサ（`parseDPT` / `parseWhitespaceSeparated` / `isRelabTabFile` / `extractRelabMeta` / `parseRelabTab`）
 - `src/components/icons.jsx` — `IconButton` と SVG アイコン
 - `src/lib/legendOrder.js` — 凡例の並び（`groupLegendFiles`）。左パネルとスタックの上下が同じ順を使う
-- `src/components/panels.jsx` — 左パネルに置く設定（`StackPanel` / `CalculatePanel` / `ReferencePanel`）と、名前の書き換え（`EditableName` / `GroupRename`。Electron では `prompt()` が使えない）。プロットを見ながら動かすものはダイアログにしない
-- `src/lib/measure.js` / `src/components/MeasurePanel.jsx` — 波長の値と比の表。`entries` の元データから計算し、規格化・スタックは反映しない。データの範囲の外は値を作らず null
-- `src/lib/band.js` — 吸収帯の深さと位置（`parseBands` / `measureBand`）。値の表が呼び、使った連続体の線を `continua` で App に渡して描く。深さと位置は連続体の取り方で変わるので、線を出さずに数値だけを出さない
-- `src/lib/derive.js` — 比・差・平均の計算。結果は普通の `entries` として足し、`trace.meta` に `quantity`（`ratio` / `difference`。縦軸の名前と基準線が決まる）と `sd`（±1 SD の線）を持たせる。グループへのコピーでも一緒に移る。検出器の区間をつないだデータは、x で並べ替えると別の検出器の点が交互に並ぶので、区間ごとに対応させて補う（`splitRuns`）
-- `src/lib/referenceStore.js` — 参照スペクトルの保存（IndexedDB、userData の下）。1 本 10 万点で localStorage の上限を超えるため。未発表のデータが入るので外へ送らない
+- `src/components/panels.jsx` — 左パネルに置く設定（`StackPanel`）と、名前の書き換え（`EditableName` / `GroupRename`。Electron では `prompt()` が使えない）。プロットを見ながら動かすものはダイアログにしない
+- `src/components/CalculatorPanel.jsx` / `src/lib/formula.js` — 計算機。式を読み（`parseFormula`）、計算し（`calculate`）、結果が比・差・元と同じ量・それ以外のどれかを決める。文字（A、B…）はスペクトルのデータに付け、表示を切り替えても振り直さない
+- `src/lib/derive.js` — 計算に使うデータの対応付け（`onCommonGrid`）と平均。結果は普通の `entries` として足し、`trace.meta` に `quantity`（`ratio` / `difference` / `other`。縦軸の名前と基準線が決まる）と `sd`（±1 SD の線）を持たせる。グループへのコピーでも一緒に移る。検出器の区間をつないだデータは、x で並べ替えると別の検出器の点が交互に並ぶので、区間ごとに対応させて補う（`splitRuns`）
 - `src/hooks/useStoredState.js` — localStorage に残す state。キーを変えるときは部品の `key` も変える（初回にだけ読む）
 - `src/components/dialogs.jsx` — `ConfirmDialog` / `NoticeBanner` / 各種設定ダイアログ / `UpdateDialog` と `cleanIpcErrorMessage`
 - `src/hooks/useEntryField.js` — `entries` からフィールド別の並列配列を派生（参照安定）
@@ -169,4 +170,5 @@ Plotly モックは描画に渡された最新の `{ data, layout, onRelayout }`
 - Plotly のグラフ div は `getPlotEl()` = `plotRef.current?.el ?? plotRef.current` で取得（**react-plotly.js v4 で ref がグラフ div を直接指す**ようになった。v2 は instance.el。直アクセスすると crosshair/座標表示/ズーム検知が全滅）。ズーム状態は onRelayout prop だと漏れるので `getPlotEl().on('plotly_relayout')` で直接購読
 - Playwright MCP のファイルアップロードは `.playwright-mcp/fixtures/` 配下に置く（プロジェクトルート内必須）
 - Vite v8 (Rolldown) は CJS の `__esModule: true` を unwrap せず `import X from 'cjs-pkg'` が `{ default: fn, __esModule: true }` を返すことがある → `X?.default ?? X` で吸収（App.jsx の Plot / Plotly import が該当）。症状は React の "Element type is invalid: ... got: object"
+- 画面の `layout` には、自動の範囲のときも今の範囲を渡す（`drawnRange`）。`range` を空で渡すと、軸の名前だけを変えたときに plotly が範囲を計算し直さず、`_fullLayout` の範囲が既定値（−1〜6）になり、座標表示と書き出しがずれる
 - 大型依存更新（plotly / vite / electron のメジャー bump）後に optimizer 由来の interop 不具合が出たら `rm -rf node_modules/.vite` でキャッシュをクリアしてから `pnpm run dev`

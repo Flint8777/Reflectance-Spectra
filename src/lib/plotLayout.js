@@ -1,3 +1,5 @@
+import { FIGURE_DEFAULTS, ptToPx } from './figure.js';
+
 // 軸目盛り・凡例配置・エクスポート用フィギュア生成の純粋関数
 
 // 割り算を使わないのは 1e-5 / 5 === 2.0000000000000003e-6 になるため（指数表記から作り直す）。
@@ -317,14 +319,27 @@ export function pickLegendPlacement(traces, options = {}) {
     };
 }
 
+const FIGURE_FONT = 'Arial, Liberation Sans, Yu Gothic, sans-serif';
+// 画面の線の太さ。書き出しの太さは、これを 1 とした比で決める
+const SCREEN_LINE_WIDTH = 1.5;
+
 // 論文向けに書き出す図の figure（data + layout）を組み立てる。
 // scattergl は WebGL キャンバスをラスタ画像として SVG に埋め込むため、
 // ベクター出力には SVG レンダラの scatter へ落とす必要がある。
 export function buildExportFigure(traces, layout, options = {}) {
-    const { showLegend = true, xRange = null, yRange = null } = options;
+    const { xRange = null, yRange = null, figure = FIGURE_DEFAULTS } = options;
+    const pt = ptToPx;
+    const small = { size: pt(figure.fontSize * 0.9), color: '#000000' };
     const data = (traces ?? []).map((t) => ({
         ...t,
         type: t.type === 'scattergl' ? 'scatter' : t.type,
+        line: {
+            ...t.line,
+            width:
+                pt(figure.lineWidth) *
+                ((t.line?.width ?? SCREEN_LINE_WIDTH) / SCREEN_LINE_WIDTH),
+            simplify: false,
+        },
     }));
     // 定数ではなく毎回作る。plotly は渡した layout に書き戻すので、
     // x/y で minor を共有すると片方の relayout がもう片方を壊す。
@@ -333,16 +348,18 @@ export function buildExportFigure(traces, layout, options = {}) {
         zeroline: false,
         showline: true,
         linecolor: '#000000',
-        linewidth: 1,
-        mirror: false,
+        linewidth: pt(0.75),
+        mirror: figure.frame === 'box',
         ticks: 'outside',
-        ticklen: 6,
-        tickwidth: 1,
+        ticklen: pt(3),
+        tickwidth: pt(0.75),
         tickcolor: '#000000',
+        tickfont: { ...small },
+        automargin: true,
         minor: {
             ticks: 'outside',
-            ticklen: 3,
-            tickwidth: 1,
+            ticklen: pt(1.75),
+            tickwidth: pt(0.5),
             tickcolor: '#000000',
             showgrid: false,
         },
@@ -354,14 +371,12 @@ export function buildExportFigure(traces, layout, options = {}) {
             ...exportAxisStyle(),
             side,
             ...(range ? { autorange: false, range: [range[0], range[1]] } : {}),
-        };
-        // 画面側 memo とネストを共有しない（plotly が書き戻すため）
-        if (src.title) {
-            out.title = {
+            title: {
                 ...src.title,
-                ...(src.title.font ? { font: { ...src.title.font } } : {}),
-            };
-        }
+                font: { size: pt(figure.fontSize), color: '#000000' },
+                standoff: pt(figure.fontSize * 0.5),
+            },
+        };
         // スタック表示は目盛ラベルを出さない。数字の無い目盛だけ残ると壊れて見える
         if (out.showticklabels === false) {
             out.ticks = '';
@@ -369,26 +384,31 @@ export function buildExportFigure(traces, layout, options = {}) {
         }
         return out;
     };
-    const est = estimateLegendBox(data);
     return {
         data,
         layout: {
             ...layout,
+            font: { family: FIGURE_FONT, color: '#000000' },
             paper_bgcolor: '#ffffff',
             plot_bgcolor: '#ffffff',
+            // 目盛りと軸の名前の分は automargin が足す
+            margin: { l: pt(3), b: pt(3), t: pt(6), r: pt(6), pad: 0 },
             xaxis: exportAxis(layout?.xaxis, xRange, 'bottom'),
             yaxis: exportAxis(layout?.yaxis, yRange, 'left'),
-            showlegend: showLegend,
+            shapes: (layout?.shapes ?? []).map((shape) => ({
+                ...shape,
+                line: { ...shape.line, width: pt(0.75) },
+            })),
+            showlegend: figure.legend !== 'none',
             legend: {
                 bgcolor: '#ffffff',
-                bordercolor: '#cccccc',
-                borderwidth: 1,
-                font: { size: 12 },
-                ...(layout?.legend ?? {}),
-                // 本番の位置は実測した凡例サイズを使って書き出し時に決める
-                x: Math.max(LEGEND_INSET, 1 - LEGEND_INSET - est.boxW),
-                y: 1 - LEGEND_INSET,
-                xanchor: 'left',
+                bordercolor: '#000000',
+                borderwidth: pt(0.5),
+                font: { ...small },
+                // 図の中に置くときの位置は、実測した凡例の大きさを使って書き出し時に決める
+                x: figure.legend === 'right' ? 1.02 : 1 - LEGEND_INSET,
+                y: figure.legend === 'right' ? 1 : 1 - LEGEND_INSET,
+                xanchor: figure.legend === 'right' ? 'left' : 'right',
                 yanchor: 'top',
             },
         },

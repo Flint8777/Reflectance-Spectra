@@ -1,10 +1,11 @@
 import PlotlyDefault from 'plotly.js-dist-min';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import createPlotlyComponentDefault from 'react-plotly.js/factory';
+import { CalculatorPanel } from './components/CalculatorPanel.jsx';
 import {
     BulkUnitDialog,
     ConfirmDialog,
-    ExportDialog,
+    cleanIpcErrorMessage,
     HeaderSelectDialog,
     InitialPresetDialog,
     LabelSettingDialog,
@@ -12,6 +13,7 @@ import {
     NoticeBanner,
     UpdateDialog,
 } from './components/dialogs.jsx';
+import { ExportDialog } from './components/ExportDialog.jsx';
 import {
     AddFileIcon,
     ArrowDownIcon,
@@ -25,30 +27,18 @@ import {
     LabelIcon,
     NameIcon,
     NormalizeIcon,
-    ReferenceIcon,
     StackIcon,
-    TableIcon,
     UnloadIcon,
     UpdateIcon,
     ZoomResetIcon,
 } from './components/icons.jsx';
-import { MeasurePanel } from './components/MeasurePanel.jsx';
-import {
-    CalculatePanel,
-    EditableName,
-    GroupRename,
-    ReferencePanel,
-    StackPanel,
-} from './components/panels.jsx';
+import { EditableName, GroupRename, StackPanel } from './components/panels.jsx';
 import { PRESET_LABELS, palette } from './constants.js';
 import { useEntryField } from './hooks/useEntryField.js';
+import { useStoredState } from './hooks/useStoredState.js';
 import { useUpdater } from './hooks/useUpdater.js';
-import {
-    combine,
-    displayScale,
-    meanAndSpread,
-    spreadLines,
-} from './lib/derive.js';
+import { meanAndSpread, spreadLines } from './lib/derive.js';
+import { FIGURE_DEFAULTS } from './lib/figure.js';
 import { isOpusExtension, loadFile } from './lib/fileLoaders.js';
 import { groupLegendFiles } from './lib/legendOrder.js';
 import {
@@ -59,10 +49,10 @@ import {
     scaleToUnitInView,
 } from './lib/normalization.js';
 import {
-    buildExportFigure,
-    minorDtick,
-    pickLegendPlacement,
-} from './lib/plotLayout.js';
+    figureFile,
+    pythonFigureFile,
+    renderFigure,
+} from './lib/renderFigure.js';
 
 // Vite v8 (Rolldown) が CJS の `__esModule: true` を unwrap せず default 経由で
 // `{ default: fn }` を返すため、`.default` フォールバックで実体を取り出す。
@@ -85,19 +75,21 @@ const unitOf = (label) => {
     return m ? ` ${m[1]}` : '';
 };
 
-// 比と差は元のスペクトルと縦軸の意味が違うので、専用のグループに入れて名前と基準線を付ける
+// 計算の結果は、元のスペクトルと縦軸の意味が違えば専用のグループに入れ、名前と基準線を付ける
 const QUANTITIES = {
     ratio: {
         group: 'Ratio',
-        sign: '/',
         baseline: 1,
         label: () => 'Ratio',
     },
     difference: {
         group: 'Difference',
-        sign: '−',
         baseline: 0,
         label: (yLabel) => `Difference in ${yLabel}`,
+    },
+    other: {
+        group: 'Calculated',
+        label: () => 'Calculated',
     },
 };
 
@@ -197,11 +189,11 @@ export default function App() {
     const [stackEnabled, setStackEnabled] = useState(false);
     const [stackGap, setStackGap] = useState(0);
     const [showExportDialog, setShowExportDialog] = useState(false);
-    const [showMeasure, setShowMeasure] = useState(false);
+    const [savedFigure, setSavedFigure] = useStoredState(
+        'figureSettings',
+        FIGURE_DEFAULTS,
+    );
     const [showCalculate, setShowCalculate] = useState(false);
-    const [showReferences, setShowReferences] = useState(false);
-    // 値の表が使った連続体の線（読み込んだ値の高さ）: { key: トレースの番号, line: { x, y } }
-    const [continua, setContinua] = useState([]);
 
     // アップデート関連
     // 関連付け・起動引数で渡されたファイル。データタイプを選ぶまで保留する
@@ -762,24 +754,10 @@ export default function App() {
                 groupId,
             };
         };
-        // 同じ参照が今のグループにもうあれば、足さずに表示する
-        const isSame = (e, item) =>
-            item.meta?.referenceId !== undefined &&
-            e.groupId === groupId &&
-            e.trace.meta?.referenceId === item.meta.referenceId;
         // 重なりは最新の一覧で見る。続けて押したときに 2 本入るのを防ぐ
         setEntries((prev) => {
             const taken = new Set(prev.map((e) => e.file));
-            return [
-                ...prev.map((e) =>
-                    items.some((item) => isSame(e, item))
-                        ? { ...e, visible: true }
-                        : e,
-                ),
-                ...items
-                    .filter((item) => !prev.some((e) => isSame(e, item)))
-                    .map((item) => build(item, taken)),
-            ];
+            return [...prev, ...items.map((item) => build(item, taken))];
         });
         const skipped =
             normalizationMode === 'wavelength'
@@ -806,25 +784,51 @@ export default function App() {
             id: Date.now(),
         });
 
-    const combineSpectra = (quantity, targets, b) => {
-        const { group, sign } = QUANTITIES[quantity];
-        const results = targets.map((a) => ({
-            name: `${a.name} ${sign} ${b.name}`,
-            color: a.color,
-            meta: { quantity },
-            ...combine(a, b, quantity),
-        }));
+    // 計算機の結果を足す。results は同じ式から作ったので、量はどれも同じ
+    const addResults = (results) => {
         const made = results.filter((r) => r.x);
         if (made.length < results.length)
             noOverlap(results.filter((r) => !r.x).map((r) => r.name));
         if (!made.length) return;
+        if (made.every((r) => r.y.every(Number.isNaN))) {
+            setNotice({
+                type: 'warning',
+                message: `No values: ${made.map((r) => r.name).join(', ')}`,
+                id: Date.now(),
+            });
+            return;
+        }
+        const { quantity } = made[0];
+        if (!quantity) {
+            addSpectra(
+                made.map((r) => ({ ...r, color: takeColor(activeGroupId) })),
+                activeGroupId,
+            );
+            return;
+        }
+        const { group } = QUANTITIES[quantity];
+        const items = made.map((r) => ({ ...r, meta: { quantity } }));
         // グループが無ければ、元のスペクトルを入れるグループを先に作る
         const first = nextGroupNumber();
         if (activeGroupId === null) addGroup();
         const groupId =
             groups.find((g) => g.name === group)?.id ??
             addGroup(group, activeGroupId === null ? first + 1 : first);
-        addSpectra(made, groupId);
+        const used = new Set(
+            entries
+                .filter((en) => en.groupId === groupId)
+                .map((en) => en.trace.line.color),
+        );
+        // 同じスペクトルから続けて計算しても、線の色が重ならないようにする
+        const freshColor = () => {
+            const free = palette.find((c) => !used.has(c));
+            return free ?? takeColor(groupId);
+        };
+        for (const item of items) {
+            if (used.has(item.color)) item.color = freshColor();
+            used.add(item.color);
+        }
+        addSpectra(items, groupId);
         setActiveGroupId(groupId);
         setYRange(null);
     };
@@ -852,29 +856,6 @@ export default function App() {
             activeGroupId,
         );
     };
-
-    const addReference = ({ id, name, x, y, meta }) =>
-        addSpectra(
-            [
-                {
-                    name,
-                    x,
-                    y,
-                    meta: { ...meta, referenceId: id },
-                    color: takeColor(activeGroupId),
-                },
-            ],
-            activeGroupId,
-        );
-    const reportReferenceError = useCallback(
-        (err) =>
-            setNotice({
-                type: 'error',
-                message: `Reference spectra: ${err.message}`,
-                id: Date.now(),
-            }),
-        [],
-    );
 
     const applyInlineRange = useCallback(
         (axis) => {
@@ -1050,8 +1031,8 @@ export default function App() {
         [legendFiles, visibility],
     );
 
-    // 値の表に出すスペクトル。規格化・スタックをする前の、読み込んだままの値を使う
-    const measuredSpectra = useMemo(
+    // 計算に使うスペクトル。規格化・スタックをする前の、読み込んだままの値を使う
+    const loadedSpectra = useMemo(
         () =>
             visibleIndices.map((i) => ({
                 key: i,
@@ -1063,13 +1044,6 @@ export default function App() {
             })),
         [visibleIndices, traces, filesInfo],
     );
-
-    // 表の出し入れと行数でプロットの高さが変わる。Plotly は window の resize で測り直す
-    const measureRows = showMeasure ? visibleIndices.length : -1;
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 高さが変わるきっかけとして見る
-    React.useEffect(() => {
-        window.dispatchEvent(new Event('resize'));
-    }, [measureRows]);
 
     // 現在のグループのみ表示 + スタック適用（単位高さにスケール後、順位 × offset を加算）
     const visibleTraces = useMemo(() => {
@@ -1115,40 +1089,9 @@ export default function App() {
             }),
         [visibleIndices, traces, visibleTraces],
     );
-    const continuumTraces = useMemo(
-        () =>
-            continua
-                .filter(({ key }) => visibleIndices.includes(key))
-                .map(({ key, line }) => {
-                    const { scale, offset } = displayScale(
-                        traces[key].y,
-                        visibleTraces[key].y,
-                    );
-                    return {
-                        x: line.x,
-                        y: line.y.map((v) =>
-                            v === null ? null : scale * v + offset,
-                        ),
-                        type: 'scatter',
-                        mode: 'lines',
-                        showlegend: false,
-                        line: {
-                            color: traces[key].line.color,
-                            width: 1,
-                            dash: 'dash',
-                        },
-                    };
-                }),
-        [continua, visibleIndices, traces, visibleTraces],
-    );
-    // 凡例に出さない線。画面と書き出しの両方に足す
-    const overlayTraces = useMemo(
-        () => [...spreadTraces, ...continuumTraces],
-        [spreadTraces, continuumTraces],
-    );
     const plotData = useMemo(
-        () => [...visibleTraces, ...overlayTraces],
-        [visibleTraces, overlayTraces],
+        () => [...visibleTraces, ...spreadTraces],
+        [visibleTraces, spreadTraces],
     );
 
     // 表示中が比だけ・差だけのときの、縦軸の名前と基準線
@@ -1226,9 +1169,9 @@ export default function App() {
         return { x: xv, y: yv };
     }, [cross, getPlotEl]);
 
+    const quantity = shownQuantity ? shownQuantity.label(yLabel) : yLabel;
     const displayYLabel = useMemo(() => {
         // スタックは 1 本ずつ高さをそろえ直すので、規格化の違いは残らない
-        const quantity = shownQuantity ? shownQuantity.label(yLabel) : yLabel;
         if (stackEnabled) return `${quantity} [Stacked]`;
         let base = quantity;
         if (normalizationMode === 'wavelength')
@@ -1246,8 +1189,7 @@ export default function App() {
         }
         return base;
     }, [
-        yLabel,
-        shownQuantity,
+        quantity,
         normalizationMode,
         normalizationWavelength,
         normalizationMaxScope,
@@ -1261,7 +1203,7 @@ export default function App() {
     }, [shownQuantity]);
 
     // スタック中の縦軸は、本数と間隔（と ±1 SD の線）だけで決める。自動にすると、表示範囲の
-    // 外の点や連続体の線に引きずられる。高さは横の範囲に合わせてそろえ直すので、縦の拡大も
+    // 外の点に引きずられる。高さは横の範囲に合わせてそろえ直すので、縦の拡大も
     // 受けない（枠で囲んだ高さと、拡大したあとの高さが合わなくなる）
     const stackRange = useMemo(() => {
         if (!stackEnabled || !visibleIndices.length) return null;
@@ -1282,6 +1224,13 @@ export default function App() {
         stackEnabled || normalizationMode !== 'none'
             ? undefined
             : shownQuantity?.baseline;
+
+    // 自動の範囲でも、今描いてある範囲を渡す。空のまま渡すと、軸の名前だけを変えたときに
+    // plotly が範囲を計算し直さず、内部の範囲が既定値（-1〜6）に戻る
+    const drawnRange = useCallback(
+        (axis) => getPlotEl()?._fullLayout?.[axis]?.range.slice(),
+        [getPlotEl],
+    );
 
     const layout = useMemo(
         () => ({
@@ -1309,14 +1258,14 @@ export default function App() {
             xaxis: {
                 title: { text: xLabel, font: { size: 14 } },
                 autorange: xRange == null,
-                range: xRange ?? undefined,
+                range: xRange ?? drawnRange('xaxis'),
                 exponentformat: 'none',
                 showexponent: 'none',
             },
             yaxis: {
                 title: { text: displayYLabel, font: { size: 14 } },
                 autorange: shownYRange == null,
-                range: shownYRange ?? undefined,
+                range: shownYRange ?? drawnRange('yaxis'),
                 fixedrange: stackEnabled,
                 exponentformat: 'none',
                 showexponent: 'none',
@@ -1326,7 +1275,15 @@ export default function App() {
             hovermode: false,
             dragmode: 'zoom',
         }),
-        [xRange, shownYRange, xLabel, displayYLabel, stackEnabled, baseline],
+        [
+            xRange,
+            shownYRange,
+            xLabel,
+            displayYLabel,
+            stackEnabled,
+            baseline,
+            drawnRange,
+        ],
     );
 
     const config = useMemo(
@@ -1343,113 +1300,60 @@ export default function App() {
         [],
     );
 
-    const exportFigure = useCallback(
-        async (format, scale) => {
-            const gd = getPlotEl();
-            const width = Math.round(gd?.clientWidth || 1200);
-            const height = Math.round(gd?.clientHeight || 800);
-            const full = gd?._fullLayout;
-            const { data, layout: exportLayout } = buildExportFigure(
-                // 図の凡例は、左パネルと同じ順に並べる
-                [
-                    ...visibleIndices.map((i) => visibleTraces[i]),
-                    ...overlayTraces,
-                ],
-                layout,
-                {
-                    xRange: full?.xaxis?.range ?? xRange,
-                    yRange: full?.yaxis?.range ?? yRange,
-                },
-            );
-            const stamp = new Date()
-                .toISOString()
-                .slice(0, 16)
-                .replace(/[-:]/g, '')
-                .replace('T', '-');
-            // 画面外に SVG レンダラのグラフを起こしてから書き出す
-            const holder = document.createElement('div');
-            holder.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:${height}px;`;
-            document.body.appendChild(holder);
-            try {
-                await Plotly.newPlot(holder, data, exportLayout, {
-                    staticPlot: true,
-                });
-                // dtick も凡例の実寸も、一度描くまで決まらない
-                const f = holder._fullLayout;
-                const update = {};
-                for (const ax of ['xaxis', 'yaxis']) {
-                    const a = f?.[ax];
-                    if (!a || a.ticks === '') continue;
-                    const md = minorDtick(a.dtick);
-                    update[`${ax}.minor.ticks`] =
-                        md === undefined ? '' : 'outside';
-                    if (md !== undefined) update[`${ax}.minor.dtick`] = md;
-                }
-                if (exportLayout.showlegend && f?.legend) {
-                    const plotW = f.xaxis?._length || width;
-                    const plotH = f.yaxis?._length || height;
-                    const legendH = Math.min(
-                        f.legend._height ?? 0,
-                        f.legend._maxHeight ?? Number.POSITIVE_INFINITY,
-                    );
-                    const place = pickLegendPlacement(data, {
-                        xRange: f.xaxis?.range,
-                        yRange: f.yaxis?.range,
-                        boxW: (f.legend._width ?? 0) / plotW,
-                        boxH: legendH / plotH,
-                        aspect: plotW / plotH,
-                    });
-                    if (place.clear) {
-                        update['legend.orientation'] = 'v';
-                        update['legend.x'] = place.x;
-                        update['legend.y'] = place.y;
-                        update['legend.xanchor'] = place.xanchor;
-                        update['legend.yanchor'] = place.yanchor;
-                    } else {
-                        // 中に置ける空きが無い図（スタック・密なズーム）は
-                        // プロットの上へ横並びで逃がす。幅は削られない
-                        update['legend.orientation'] = 'h';
-                        update['legend.x'] = 0;
-                        update['legend.y'] = 1.02;
-                        update['legend.xanchor'] = 'left';
-                        update['legend.yanchor'] = 'bottom';
-                        update['legend.borderwidth'] = 0;
-                    }
-                }
-                await Plotly.relayout(holder, update);
-                await Plotly.downloadImage(holder, {
-                    format,
-                    width,
-                    height,
-                    scale,
-                    filename: `spectra_${stamp}`,
-                });
-                setNotice({
-                    type: 'info',
-                    message: `Exported as ${format.toUpperCase()}`,
-                    id: Date.now(),
-                });
-            } catch (err) {
-                setNotice({
-                    type: 'error',
-                    message: `Export failed: ${err.message}`,
-                    id: Date.now(),
-                });
-            } finally {
-                Plotly.purge(holder);
-                holder.remove();
-            }
-        },
-        [
-            getPlotEl,
-            visibleTraces,
-            overlayTraces,
-            visibleIndices,
-            layout,
-            xRange,
-            yRange,
-        ],
-    );
+    // 書き出しと、そのプレビューに使う図。今の表示範囲のまま描く
+    const figureContents = () => {
+        const full = getPlotEl()._fullLayout;
+        // 論文の軸の名前には、規格化のしかたまでは書かない
+        let yTitle = quantity;
+        if (stackEnabled) yTitle = `Normalized ${quantity} (offset)`;
+        else if (normalizationMode !== 'none')
+            yTitle = `Normalized ${quantity}`;
+        return [
+            // 図の凡例は、左パネルと同じ順に並べる
+            [...visibleIndices.map((i) => visibleTraces[i]), ...spreadTraces],
+            {
+                ...layout,
+                yaxis: { ...layout.yaxis, title: { text: yTitle } },
+            },
+            { xRange: full.xaxis.range, yRange: full.yaxis.range },
+        ];
+    };
+    const drawFigure = (settings) =>
+        renderFigure(...figureContents(), settings);
+
+    const exportFigure = async (settings) => {
+        const stamp = new Date()
+            .toISOString()
+            .slice(0, 16)
+            .replace(/[-:]/g, '')
+            .replace('T', '-');
+        const name = `spectra_${stamp}`;
+        const python = settings.format === 'python';
+        try {
+            const file = python
+                ? await pythonFigureFile(...figureContents(), settings, name)
+                : await figureFile(await drawFigure(settings), settings);
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(file);
+            link.download = `${name}.${python ? 'zip' : settings.format}`;
+            link.click();
+            // 保存先を選んでいる間に消さない
+            setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+            setNotice({
+                type: 'info',
+                message: python
+                    ? 'Exported as Python script and data (ZIP)'
+                    : `Exported as ${settings.format.toUpperCase()}`,
+                id: Date.now(),
+            });
+        } catch (err) {
+            setNotice({
+                type: 'error',
+                message: `Export failed: ${cleanIpcErrorMessage(err)}`,
+                id: Date.now(),
+            });
+        }
+    };
 
     const selectHeader = useCallback((h) => {
         setXLabel(h.xLabel);
@@ -1757,17 +1661,6 @@ export default function App() {
                         )}
                     </div>
                     <IconButton
-                        onClick={() => setShowReferences((v) => !v)}
-                        disabled={!presetSelected}
-                        title={
-                            showReferences
-                                ? 'Hide reference spectra'
-                                : 'Reference spectra'
-                        }
-                    >
-                        <ReferenceIcon />
-                    </IconButton>
-                    <IconButton
                         onClick={() => setShowCalculate((v) => !v)}
                         disabled={visibleIndices.length === 0 && !showCalculate}
                         title={
@@ -1779,23 +1672,12 @@ export default function App() {
                         <CalculateIcon />
                     </IconButton>
                     <IconButton
-                        onClick={() => setShowMeasure((v) => !v)}
-                        disabled={visibleIndices.length === 0 && !showMeasure}
-                        title={
-                            showMeasure
-                                ? 'Hide values at wavelengths'
-                                : 'Values at wavelengths'
-                        }
-                    >
-                        <TableIcon />
-                    </IconButton>
-                    <IconButton
                         onClick={() => setShowExportDialog(true)}
                         disabled={visibleIndices.length === 0}
                         title={
                             visibleIndices.length === 0
                                 ? 'Export figure - no visible spectra'
-                                : 'Export figure (SVG / PNG)'
+                                : 'Export figure'
                         }
                     >
                         <ExportIcon />
@@ -2094,19 +1976,11 @@ export default function App() {
                         </div>
                     </div>
 
-                    {showReferences && (
-                        <ReferencePanel
-                            spectra={measuredSpectra}
-                            preset={presetSelected}
-                            onAdd={addReference}
-                            onConfirm={requestConfirm}
-                            onError={reportReferenceError}
-                        />
-                    )}
                     {showCalculate && (
-                        <CalculatePanel
-                            spectra={measuredSpectra}
-                            onCombine={combineSpectra}
+                        <CalculatorPanel
+                            spectra={loadedSpectra}
+                            groupId={activeGroupId}
+                            onResults={addResults}
                             onMean={addMean}
                         />
                     )}
@@ -2368,19 +2242,6 @@ export default function App() {
                             )}
                         </div>
                     </div>
-                    {showMeasure && (
-                        <MeasurePanel
-                            key={presetSelected}
-                            spectra={measuredSpectra}
-                            preset={presetSelected}
-                            unit={unitOf(xLabel).trim()}
-                            cursorX={dataCoord.x}
-                            onContinua={setContinua}
-                            onNotice={(type, message) =>
-                                setNotice({ type, message, id: Date.now() })
-                            }
-                        />
-                    )}
                 </div>
             </div>
             {showHeaderDialog && (
@@ -2438,6 +2299,10 @@ export default function App() {
             )}
             {showExportDialog && (
                 <ExportDialog
+                    figure={{ ...FIGURE_DEFAULTS, ...savedFigure }}
+                    onChange={setSavedFigure}
+                    render={drawFigure}
+                    canPdf={Boolean(window.electronAPI?.figureToPdf)}
                     onExport={exportFigure}
                     onClose={() => setShowExportDialog(false)}
                 />
