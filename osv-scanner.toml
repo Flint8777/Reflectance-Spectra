@@ -140,6 +140,17 @@ id = "GHSA-5qxq-cgm8-6j7r"
 ignoreUntil = 2027-03-02
 reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.0.0"
 
+# tar 7 の追加 1 件（2026-12-29 公開）．修正版は 8.1.4 以上だけ（major）
+# GHSA-5vw7-xqq4-x9hg（CVE-2026-162093．Dependabot alert #124）は，delete / create @archive で書庫を詰め直すとき，
+# パスが深いとヘッダーの再エンコード（splitPrefix()）が 2 乗で遅くなり，CPU を使い切る問題．
+# 経路は上の 17 件と同じ（electron-builder > app-builder-lib と node-gyp．使っている版はどちらも tar ^7）で，配布物にも入らない．
+# node-gyp は 13 系で tar 8 に上がったが，@electron/rebuild の最新版 4.2.1 が node-gyp ^12 なのでまだ届かない．
+# 期限が来たら上の 17 件と合わせて確かめ，tar 8 に上がっていればこの項目も消す
+[[IgnoredVulns]]
+id = "GHSA-5vw7-xqq4-x9hg"
+ignoreUntil = 2027-03-02
+reason = "Dev-only tar 7 via app-builder-lib and node-gyp (both ^7); fixed only in tar 8.1.4"
+
 # glob 7.2.3 の 1 件（2026-12-04 公開）．修正版は 14.0.6 以上だけ（major）
 # GHSA-c6wh-w8c3-cv3g は root / cwd のパスに波括弧があると，絶対パスの ignore が効かなくなる問題．
 # 経路は electron-builder > app-builder-lib > @electron/asar 3.4.1（glob ^7．app-builder-lib の最新版が 3.4.1 に固定）と
